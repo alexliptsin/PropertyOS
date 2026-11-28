@@ -53,7 +53,7 @@ const views = {
   properties: { title: "Properties", item: "property", fields: [field("name", "Property name"), field("address", "Street address"), field("location", "City"), field("postal", "Postal or ZIP code"), field("jurisdiction", "Jurisdiction code (e.g. CA-ON or US-NY)"), field("currency", "Currency", ["CAD", "USD"]), field("amenities", "Amenities (e.g. parking, laundry, Wi-Fi)", "text", true)] },
   spaces: { title: "Units & rooms", item: "unit or room", summary: "Track whole-unit rentals and rooms leased individually.", fields: [field("name", "Unit or room name"), field("property", "Property", "properties"), field("type", "Space type", ["Unit", "Room"]), field("rentalSetup", "Rental setup", rentalSetups), field("bedrooms", "Bedrooms", "count", true), field("bathrooms", "Bathrooms", "count", true), field("area", "Area (sq ft)", "count", true)] },
   tenants: { title: "Tenants", item: "tenant", summary: "Find contact details and see where each tenant rents.", fields: [...tenantBasics, field("alternateEmail", "Alternate email", "email", true), field("alternatePhone", "Alternate phone", "tel", true), field("emergency", "Emergency contact", "text", true), field("forwardingAddress", "Forwarding address", "text", true)] },
-  leases: { title: "Leases", item: "lease", summary: "Track annual terms, month-to-month tenancies, and actual tenancy end dates.", fields: [field("tenant", "Tenant", "tenants"), field("space", "Unit or room", "spaces"), field("term", "Original lease term", [annual, monthly]), field("start", "Start date", "date"), field("end", "Fixed term end", "date", true), field("tenancyEnd", "Confirmed tenancy end (Optional)", "date", true), field("rent", "Monthly rent", "number"), field("dueDay", "Rent due day (1–31)", "day", true)] },
+  leases: { title: "Leases", item: "lease", summary: "Track annual terms, month-to-month tenancies, and actual tenancy end dates.", fields: [field("tenant", "Tenant", "tenants"), field("space", "Unit or room", "spaces"), field("term", "Original lease term", [annual, monthly]), field("start", "Start date", "date"), field("end", "Fixed term end", "date", true), field("tenancyEnd", "Confirmed tenancy end (Optional)", "date", true), field("frequency", "Billing frequency", billingFrequencies), field("rent", "Rent per billing period", "number"), field("dueDay", "Monthly due day (1–31)", "day", true), field("firstRentDue", "First rent due date", "date", true)] },
   ledger: { title: "Rent ledger", item: "ledger entry", fields: [field("lease", "Lease", "leases"), field("type", "Entry type", ["Charge", "Payment", "Refund"]), field("amount", "Amount", "number"), field("date", "Entry date", "date"), field("method", "Payment method", ["Cash", "Cheque", "E-transfer", "EFT", "Other"], true), field("reference", "Reference", "text", true), field("note", "Note", "text", true)] },
   schedules: { title: "Recurring invoices", item: "recurring invoice schedule", fields: [field("lease", "Lease", "leases"), field("note", "Invoice description"), field("amount", "Amount per invoice", "number"), field("frequency", "Billing frequency", billingFrequencies), field("start", "First due date", "date"), field("leadDays", "Post days before due date", "lead", true), field("end", "Last billing date", "date", true), field("state", "Schedule status", ["Active", "Paused"])] },
   maintenance: { title: "Maintenance", item: "request", summary: "Log issues and track them through resolution.", fields: [field("name", "Issue"), field("space", "Unit or room", "spaces"), field("category", "Category", ["Plumbing", "Electrical", "HVAC", "General", "Appliance"]), field("description", "Description", "text", true), field("priority", "Priority", ["Low", "Medium", "High", "Emergency"]), field("status", "Status", ["Open", "Assigned", "In progress", "Awaiting parts", "Completed", "Closed"])] }
@@ -220,7 +220,11 @@ function propertyCard(property) {
       spaces.filter(room => room.unit === space.id).length : Number(space.bedrooms)), 0);
   const model = rentalModel(property, spaces.filter(activeSpace));
   const balance = data.ledger.filter(entry => leaseIds.has(entry.lease) && invoiceDate(entry) <= today)
-    .reduce((cents, entry) => cents + operatingLedgerCents(entry), 0);
+    .reduce((cents, entry) => {
+      if (isDepositInvoice(entry) || entry.invoiceId) return cents;
+      if (entry.invoice) return cents + invoiceBalance(entry).remaining;
+      return ["Charge", "Payment"].includes(entry.type) ? cents + ledgerCents(entry) : cents;
+    }, 0);
   const occupancy = unitWeightedOccupancy(rentable, isOccupied);
   const address = [property.address, property.location, property.jurisdiction, property.postal].filter(Boolean).join(", ");
   return '<article class="card property-card" data-vacant="' + (rentable.length - occupied) + '" data-balance="' + balance +
@@ -233,7 +237,7 @@ function propertyCard(property) {
     actionMenu("Actions for " + property.name, '<button class="secondary" data-edit="' + escape(property.id) + '">Edit</button>' +
     archiveAction("properties", property)) + '</div>' +
     '<dl class="property-stats"><div><dt>Units / Bedrooms</dt><dd>' + units + ' / ' + rooms + '</dd></div>' +
-    '<div><dt>Occupancy</dt><dd>' + occupancy + '</dd></div><div><dt>Ledger balance</dt><dd>' + escape(money(balance / 100, property.currency)) + '</dd></div></dl>' +
+    '<div><dt>Occupancy</dt><dd>' + occupancy + '</dd></div><div><dt>Tenant balance</dt><dd>' + escape(money(balance / 100, property.currency)) + '</dd></div></dl>' +
     (property.amenities ? '<p class="muted">Amenities: ' + escape(property.amenities) + '</p>' : "") +
     '</div></article>';
 }
@@ -291,6 +295,10 @@ function operatingLedgerCents(entry) {
     0 : ledgerCents(entry);
 }
 
+function cashIncomeCents(entry) {
+  return ["Payment", depositApplied, "Refund"].includes(entry.type) ? -operatingLedgerCents(entry) : 0;
+}
+
 function invoicePayments(invoiceId, through, excludeId) {
   return data.ledger.filter(entry => (entry.type === "Payment" || entry.type === depositApplied) && entry.invoiceId === invoiceId &&
     entry.id !== excludeId && (!through || entry.date <= through));
@@ -312,18 +320,34 @@ function invoiceBalance(invoice) {
 const invoiceStatusText = balance => balance.overdue ?
   (balance.status === "Partially paid" ? "Partially paid · Overdue" : "Overdue") : balance.status;
 
+function openVoidInvoice(invoice) {
+  editing = { key: "voidInvoice", id: invoice.id };
+  document.querySelector("#editor-title").textContent = "Void invoice";
+  document.querySelector("#fields").innerHTML = "<p>Void <strong>" + escape(invoice.reference || "this invoice") +
+    "</strong>? Its balance will be cleared and the invoice will stay in transaction history.</p>";
+  const submit = form.querySelector('[type="submit"]');
+  const label = submit.textContent;
+  submit.textContent = "Void invoice";
+  editor.addEventListener("close", () => { submit.textContent = label; }, { once: true });
+  error.textContent = "";
+  editor.showModal();
+}
+
 function voidInvoice(invoice) {
-  if (invoice.voidedOn || invoicePayments(invoice.id).length) return;
-  if (!confirm("Void " + (invoice.reference || "this invoice") + "? Its balance will be cleared and the invoice will stay in transaction history.")) return;
+  if (!invoice?.invoice || invoice.voidedOn || invoicePayments(invoice.id).length) {
+    error.textContent = "Only invoices without payment or deposit application history can be voided.";
+    return;
+  }
   const next = { ...data, ledger: data.ledger.map(entry =>
     entry.id === invoice.id ? { ...entry, voidedOn: today } : entry) };
   try {
     localStorage.setItem(storageKey, JSON.stringify(next));
   } catch {
-    notify("This browser could not save the voided invoice.");
+    error.textContent = "This browser could not save the voided invoice.";
     return;
   }
   data = next;
+  editor.close();
   render();
   notify("Invoice voided.");
 }
@@ -438,7 +462,7 @@ function renderPaymentTrend() {
     const bucket = totals.get(entry.date.slice(0, 7));
     if (!bucket || entry.date > today || ledgerProperty(entry)?.currency !== currency) continue;
     if (entry.type === "Expense") bucket.expenses += ledgerCents(entry);
-    if (["Payment", depositApplied, "Refund"].includes(entry.type)) bucket.income -= operatingLedgerCents(entry);
+    bucket.income += cashIncomeCents(entry);
   }
   const rows = [...totals.values()];
   const income = rows.reduce((sum, row) => sum + row.income, 0);
@@ -527,7 +551,8 @@ function leaseRow(lease) {
     (lease.tenancyEnd && lease.endReason ? '<small>' + escape(lease.endReason) + '</small>' : "") +
     '</td><td>' + escape(currency ? money(Number(effectiveRent(lease, today, "rent")), currency) : effectiveRent(lease, today, "rent")) +
     (nextRent ? '<small>' + escape(nextRent.date + " · " + (currency ? money(Number(nextRent.amount), currency) : nextRent.amount)) + '</small>' : "") +
-    (lease.dueDay ? '<small>Due day ' + escape(lease.dueDay) + '</small>' : "") +
+    '<small>' + escape(scheduleFrequency(lease) + (billingIntervalDays(lease) ?
+      (lease.firstRentDue ? " · First due " + lease.firstRentDue : "") : (lease.dueDay ? " · Due day " + lease.dueDay : ""))) + '</small>' +
     '</td><td class="invoice-action-cell">' + actionMenu("Actions for lease for " + tenant, '<button class="secondary" data-edit="' + escape(lease.id) +
     '" aria-label="Edit lease for ' + escape(tenant) + '">Edit</button>' +
     (["Active", "Scheduled"].includes(state) ? '<button class="secondary" data-change-rent="' + escape(lease.id) + '">Change rent</button>' : "") +
@@ -563,7 +588,7 @@ function saveLeaseEnd(id, fields) {
     error.textContent = "Enter a reason for ending the lease.";
     return;
   }
-  const updated = { ...lease, term: leaseTerm(lease), tenancyEnd, endReason };
+  const updated = { ...lease, term: leaseTerm(lease), frequency: scheduleFrequency(lease), tenancyEnd, endReason };
   error.textContent = validate("leases", updated, id);
   if (error.textContent) return;
   const next = { ...data, leases: data.leases.map(item => item.id === id ? updated : item) };
@@ -585,7 +610,7 @@ function saveLeaseEnd(id, fields) {
 function reactivateLease(id) {
   const lease = find("leases", id);
   if (!lease?.tenancyEnd || storageError) return;
-  const updated = { ...lease, term: leaseTerm(lease), tenancyEnd: "", endReason: "" };
+  const updated = { ...lease, term: leaseTerm(lease), frequency: scheduleFrequency(lease), tenancyEnd: "", endReason: "" };
   const message = validate("leases", updated, id);
   if (message || leaseState(updated) === "Ended") {
     notify(message || "Extend the fixed term or enable month-to-month continuation before reinstating this lease.");
@@ -626,7 +651,7 @@ function filterLeases() {
     const name = escape(find("properties", id)?.name ?? "Unassigned property");
     return '<details class="lease-group" open><summary><strong>' + name + '</strong><span>' + leases.length + '</span></summary>' +
       '<div class="card table" tabindex="0" role="region" aria-label="Leases for ' + name + '"><table><thead><tr>' +
-      ["Status", "Unit or room", "Tenant", "Duration", "Monthly rent", "Actions"]
+      ["Status", "Unit or room", "Tenant", "Duration", "Rent", "Actions"]
         .map(label => '<th scope="col">' + label + '</th>').join("") +
       '</tr></thead><tbody>' + leases.map(leaseRow).join("") + '</tbody></table></div></details>';
   }).join("");
@@ -1066,7 +1091,7 @@ function filterFinancials() {
   const heldEntries = new Map(depositActivity(data.ledger).map(entry => [entry.id, entry]));
   for (const original of data.ledger) {
     const entry = heldEntries.get(original.id) ?? original;
-    if (!matchesTransactionType(entry, type)) continue;
+    if (type && !matchesTransactionType(entry, type)) continue;
     const date = entry.date;
     const building = ledgerProperty(entry);
     const category = entry.invoice ? invoiceCategoryLabel(entry) :
@@ -1080,17 +1105,24 @@ function filterFinancials() {
       const balance = invoiceBalance(entry);
       if (status === "Overdue" ? !balance.overdue : balance.status !== status) continue;
     }
-    entries.push(entry);
+    if (matchesTransactionType(entry, type)) entries.push(entry);
     const currency = building?.currency;
-    if (!currency || !entry.invoice) continue;
-    if (!totals.has(currency)) totals.set(currency, { payments: 0, remaining: 0, overdue: 0 });
+    if (!currency) continue;
+    if (!totals.has(currency)) totals.set(currency, { income: 0, expenses: 0, net: 0, remaining: 0, overdue: 0 });
     const amounts = totals.get(currency);
-    const balance = invoiceBalance(entry);
-    if (!isDepositInvoice(entry)) amounts.payments += balance.paid - balance.refunded;
-    amounts.remaining += balance.remaining;
-    amounts.overdue += balance.overdue ? balance.remaining : 0;
+    if (date <= today) {
+      amounts.income += cashIncomeCents(entry);
+      if (entry.type === "Expense") amounts.expenses += ledgerCents(entry);
+      amounts.net = amounts.income - amounts.expenses;
+    }
+    if (entry.invoice) {
+      const balance = invoiceBalance(entry);
+      amounts.remaining += balance.remaining;
+      if (balance.overdue) amounts.overdue += balance.remaining;
+    }
   }
-  const metrics = [["Outstanding", "remaining"], ["Net revenue", "payments"], ["Overdue", "overdue"]];
+  const metrics = [["Outstanding", "remaining"], ["Overdue", "overdue"], ["Income after refunds", "income"],
+    ["Expenses", "expenses"], ["Income less expenses", "net"]];
   view.querySelector("#ledger-totals").innerHTML = metrics.map(([label, key]) =>
     '<div class="card metric"><span>' + label + '</span><strong>' + (Array.from(totals, ([currency, amounts]) =>
       escape(money(amounts[key] / 100, currency))).join("<br>") || "—") + '</strong></div>').join("");
@@ -1251,7 +1283,7 @@ function saveRentChange(id, fields) {
   const delta = Math.round(fields.get("unit") === "Percentage" ? current * change / 100 : change * 100);
   const total = current + (fields.get("direction") === "Decrease" ? -delta : delta);
   if (!Number.isSafeInteger(total) || delta <= 0 || total <= 0) {
-    error.textContent = "Enter a positive change that leaves the monthly rent above zero.";
+    error.textContent = "Enter a positive change that leaves the rent above zero.";
     return;
   }
   const schedules = rentSchedules(id).filter(schedule => !schedule.end || schedule.end >= date);
@@ -1263,7 +1295,7 @@ function saveRentChange(id, fields) {
   }
   const shares = schedules.map(schedule => Math.round(Number(effectiveRent(schedule, date, "amount")) * 100));
   const sum = shares.reduce((subtotal, share) => subtotal + share, 0);
-  const billingTotal = first && billingIntervalDays(first) ? Math.round(sum * total / current) : total;
+  const billingTotal = first && scheduleFrequency(first) !== scheduleFrequency(lease) ? Math.round(sum * total / current) : total;
   const versions = new Map();
   let cumulative = 0;
   let allocated = 0;
@@ -1311,6 +1343,12 @@ function matchingRentSchedules(schedule) {
     (item.end || "") === (schedule.end || "")) ? group : [];
 }
 
+function combinedRentAmount(schedules, date) {
+  const cents = schedules.reduce((total, schedule) =>
+    total + Math.round(Number(effectiveRent(schedule, date, "amount")) * 100), 0);
+  return (cents / 100).toFixed(2);
+}
+
 function openPayerEditor(id) {
   const schedule = find("schedules", id);
   if (!schedule || storageError) return;
@@ -1318,10 +1356,10 @@ function openPayerEditor(id) {
   if (group.length < 2) return;
   const lease = find("leases", schedule.lease);
   const due = scheduleDueDate(schedule, scheduleEntries(schedule));
-  const amount = money(Number(effectiveRent(lease, due, "rent")), propertyFor(lease.space).currency);
+  const amount = money(Number(combinedRentAmount(group, due)), propertyFor(lease.space).currency);
   editing = { key: "rentPayer", id };
   document.querySelector("#editor-title").textContent = "Choose one rent payer";
-  document.querySelector("#fields").innerHTML = '<p>Bill the full monthly rent of <strong>' + escape(amount) +
+  document.querySelector("#fields").innerHTML = '<p>Bill the full rent per invoice of <strong>' + escape(amount) +
     '</strong> to one tenant starting ' + escape(scheduleDueDate(schedule, scheduleEntries(schedule))) +
     '. The split rent schedules will be paused.</p><label>Billed to<select name="payer" required>' +
     '<option value="">Select a tenant</option>' + leaseTenantIds(lease).map(tenant => '<option value="' +
@@ -1339,8 +1377,11 @@ function saveRentPayer(id, payer) {
     return;
   }
   const ids = new Set(group.map(item => item.id));
-  const replacement = { ...schedule, id: crypto.randomUUID(), billedTenant: payer, amount: lease.rent, rentChanges: lease.rentChanges,
-    start: scheduleDueDate(schedule, scheduleEntries(schedule)), billingDay: schedule.billingDay ?? Number(schedule.start.slice(-2)) };
+  const start = scheduleDueDate(schedule, scheduleEntries(schedule));
+  const changeDates = [...new Set(group.flatMap(item => (item.rentChanges ?? []).map(change => change.date)))];
+  const rentChanges = changeDates.filter(date => date > start).sort().map(date => ({ date, amount: combinedRentAmount(group, date) }));
+  const replacement = { ...schedule, id: crypto.randomUUID(), billedTenant: payer, amount: combinedRentAmount(group, start), rentChanges,
+    start, billingDay: schedule.billingDay ?? Number(schedule.start.slice(-2)) };
   const next = { ...data, schedules: [...data.schedules.map(item => ids.has(item.id) ? { ...item, state: "Paused" } : item), replacement] };
   try {
     localStorage.setItem(storageKey, JSON.stringify(next));
@@ -1485,7 +1526,7 @@ function reportsPage() {
     (vacant ? "" : ' aria-current="page"') + '>Rent roll</a><a href="#reports?mode=vacant"' +
     (vacant ? ' aria-current="page"' : "") + '>Vacant rentals</a></nav>';
   const headings = vacant ? ["Property", "Rental space", "Rental type", "Next scheduled lease"] :
-    ["Property", "Rental space", "Tenants", "Lease term", "Monthly rent"];
+    ["Property", "Rental space", "Tenants", "Lease term", "Rent per billing period"];
   const rows = rentals.map(item => {
     const space = vacant ? item : find("spaces", item.space);
     const property = space && find("properties", space.property);
@@ -1667,6 +1708,7 @@ function overlappingTenancy(space, start, end, leaseId) {
 
 function updateLeaseSpace(selected) {
   const { leaseProperty, leaseUnit, leaseRoom, space } = form.elements;
+  const previousSelection = [leaseProperty.value, leaseUnit.value, leaseRoom.value];
   const dates = Object.fromEntries(["start", "end", "term", "tenancyEnd"].map(name => [name, form.elements[name].value]));
   const start = dates.start || today;
   const setOptions = (select, placeholder, records, value) => {
@@ -1709,6 +1751,11 @@ function updateLeaseSpace(selected) {
   setOptions(leaseRoom, rooms.length ? "Select vacant room" : "No vacant rooms for these dates", rooms, roomId);
   leaseRoom.closest("label").hidden = leaseRoom.disabled = !chooseRoom;
   space.value = (chooseRoom ? leaseRoom.value : unit?.id) || "";
+  const currentSelection = [leaseProperty.value, leaseUnit.value, leaseRoom.value];
+  const selectionCleared = previousSelection.some((value, index) => value && !currentSelection[index]);
+  form.querySelector("#lease-availability").textContent = selectionCleared ?
+    "The previous selection is unavailable for these dates. Choose another rental space or change the dates." :
+    leaseProperty.options.length === 1 ? "No properties have a vacancy for these dates." : "";
   if (!editing.rolloverSelected) form.elements.convertToMonthly.checked =
     find("properties", leaseProperty.value)?.jurisdiction === "CA-ON";
 }
@@ -1825,7 +1872,7 @@ function openEditor(key, id, entryKind, invoiceId, depositLease, defaults = {}) 
     if (key === "spaces" && !id && descriptor.key === "type") return '<input type="hidden" name="type" value="Unit">';
     if (key === "spaces" && !id && descriptor.key === "name") descriptor = { ...descriptor, label: "Unit name" };
     let value = record[descriptor.key];
-    if (key === "schedules" && descriptor.key === "frequency") value = scheduleFrequency(record);
+    if (["leases", "schedules"].includes(key) && descriptor.key === "frequency") value = scheduleFrequency(record);
     if (expense && descriptor.key === "date" && !id) value = today;
     if (expense && descriptor.key === "note") descriptor = { ...descriptor, label: "Expense description", optional: false };
     if (key === "leases" && profile && descriptor.key === "tenant") value = profile.id;
@@ -1913,10 +1960,11 @@ function openEditor(key, id, entryKind, invoiceId, depositLease, defaults = {}) 
       data.spaces.some(space => space.property === property.id && activeSpace(space)));
     editing.leaseProperties = properties;
     form.elements.space.closest("label").outerHTML = '<input type="hidden" name="space">';
-    form.querySelector("#fields").insertAdjacentHTML("afterbegin",
+    form.elements.tenancyEnd.closest("label").insertAdjacentHTML("afterend",
       inputFor(field("leaseProperty", "Property", "properties"), previousSpace?.property || scope?.id || "", properties) +
       '<label>Unit<select name="leaseUnit" required></select></label>' +
-      '<label>Room<select name="leaseRoom" required></select></label>');
+      '<label>Room<select name="leaseRoom" required></select></label>' +
+      '<p id="lease-availability" class="muted" role="status"></p>');
     const fixedEnd = form.elements.namedItem("end").closest("label");
     fixedEnd.insertAdjacentHTML("afterend", '<label class="checkbox"><input type="checkbox" name="convertToMonthly"> Continue month-to-month after the fixed term</label>');
     form.elements.namedItem("convertToMonthly").checked = record.convertToMonthly ?? defaultRollover(record.space);
@@ -1932,9 +1980,6 @@ function openEditor(key, id, entryKind, invoiceId, depositLease, defaults = {}) 
       document.querySelector("#fields").insertAdjacentHTML("beforeend",
         '<fieldset id="lease-billing"><legend>Billing (optional)</legend>' +
         inputFor(field("leaseBilling", "Create on save", ["One-time invoice", "Recurring invoice schedule"], true), "") +
-        '<div id="lease-billing-frequency" hidden>' +
-        inputFor(field("leaseFrequency", "Billing frequency", billingFrequencies, true), billingFrequencies[0]) + '</div>' +
-        '<label hidden>Amount per invoice<input type="number" name="leaseInvoiceAmount" min="0.01" step="0.01" disabled></label>' +
         '<label hidden>First invoice due date<input type="date" name="firstInvoiceDate" disabled></label>' +
         '<label hidden>Invoice date<input type="date" name="leaseIssueDate" value="' + today + '" disabled></label>' +
         '<label hidden>Post days before due date<input type="number" name="leaseLeadDays" min="0" max="365" step="1" value="0" disabled></label>' +
@@ -1954,6 +1999,7 @@ function openEditor(key, id, entryKind, invoiceId, depositLease, defaults = {}) 
     updateAdditionalTenants();
     updateTenantLeaseWarning();
     updateLeaseSpace(record.space);
+    updateLeaseBilling();
   }
   if (id && (key === "properties" || (key === "spaces" && record.type !== "Room"))) {
     const item = key === "properties" ? "property" : "unit";
@@ -2070,6 +2116,25 @@ function updateTenantLeaseWarning() {
   form.querySelector("#lease-tenant-warning").textContent = names.length ?
     names.join(", ") + (names.length === 1 ? " already has an active lease." : " already have active leases.") +
     " You can still save this lease." : "";
+}
+
+function updateLeaseBilling() {
+  const { frequency, rent, dueDay, firstRentDue, leaseBilling, firstInvoiceDate, leaseIssueDate, leaseLeadDays } = form.elements;
+  const monthlyBilling = frequency.value === billingFrequencies[0];
+  const toggle = (input, visible, required = false) => {
+    input.closest("label").hidden = input.disabled = !visible;
+    input.required = visible && required;
+  };
+  rent.closest("label").firstChild.textContent = monthlyBilling ? "Monthly rent amount" :
+    frequency.value === "Weekly" ? "Weekly rent amount" : "Rent amount every two weeks";
+  toggle(dueDay, monthlyBilling);
+  toggle(firstRentDue, !monthlyBilling, true);
+  if (!leaseBilling) return;
+  const recurring = leaseBilling.value === "Recurring invoice schedule";
+  const oneTime = leaseBilling.value === "One-time invoice";
+  toggle(firstInvoiceDate, oneTime || (recurring && monthlyBilling), true);
+  toggle(leaseIssueDate, oneTime, true);
+  toggle(leaseLeadDays, recurring);
 }
 
 function updateLeaseAllocations() {
@@ -2221,6 +2286,11 @@ function validate(key, values, id, pendingRoom) {
     if (values.end && values.end < values.start) return "The end date must be on or after the start date.";
     if (values.tenancyEnd && values.tenancyEnd < values.start) return "The confirmed tenancy end must be on or after the start date.";
     const end = occupancyEnd(values);
+    if (billingIntervalDays(values) && (!values.firstRentDue || values.firstRentDue < values.start ||
+      (end && values.firstRentDue > end))) return "Choose a first rent due date within the tenancy.";
+    if (oldLease && scheduleFrequency(oldLease) !== scheduleFrequency(values) && rentSchedules(id).length) {
+      return "Pause the active recurring rent schedules before changing the lease billing frequency.";
+    }
     const overlaps = overlappingTenancy(space, values.start, end, id);
     if (overlaps) return "This unit or room already has a tenancy during those dates. Record its confirmed end before adding a replacement.";
     const previous = find(key, id);
@@ -2262,7 +2332,7 @@ view.addEventListener("click", event => {
     const { lease, billedTenant, note, amount, customCategory } = invoice;
     const defaults = { lease, billedTenant, note, amount, category: invoiceCategory(invoice), customCategory };
     if (button.dataset.invoiceAction === "void") {
-      voidInvoice(invoice);
+      openVoidInvoice(invoice);
     } else if (button.dataset.invoiceAction === "refund") {
       openEditor("ledger", undefined, "Refund", invoice.id);
     } else if (button.dataset.invoiceAction === "return") {
@@ -2350,28 +2420,7 @@ form.addEventListener("change", event => {
     updateDepositInvoiceOptions(form.elements.depositInvoiceId?.value);
   }
   if (["lease", "billedTenant", "depositInvoiceId", "date"].includes(event.target.name)) prefillDepositReturn();
-  if (event.target.name === "leaseBilling") {
-    const first = form.elements.namedItem("firstInvoiceDate");
-    first.disabled = !event.target.value;
-    first.required = !first.disabled;
-    first.closest("label").hidden = first.disabled;
-    const issue = form.elements.namedItem("leaseIssueDate");
-    issue.disabled = event.target.value !== "One-time invoice";
-    issue.required = !issue.disabled;
-    issue.closest("label").hidden = issue.disabled;
-    const lead = form.elements.namedItem("leaseLeadDays");
-    lead.disabled = event.target.value !== "Recurring invoice schedule";
-    lead.closest("label").hidden = lead.disabled;
-  }
-  if (["leaseBilling", "leaseFrequency"].includes(control.name)) {
-    const recurring = form.elements.leaseBilling.value === "Recurring invoice schedule";
-    const frequency = form.elements.leaseFrequency;
-    frequency.closest("#lease-billing-frequency").hidden = frequency.disabled = !recurring;
-    frequency.required = recurring;
-    const amount = form.elements.leaseInvoiceAmount;
-    amount.closest("label").hidden = amount.disabled = !recurring || frequency.value === billingFrequencies[0];
-    amount.required = !amount.disabled;
-  }
+  if (editing.key === "leases" && ["frequency", "leaseBilling"].includes(control.name)) updateLeaseBilling();
   if (event.target.name === "createTenant") updateTenantFields();
   if (editing.key === "leases" && ["tenant", "createTenant"].includes(event.target.name)) updateAdditionalTenants();
   if (editing.key === "leases" && ["tenant", "createTenant", "additionalTenants"].includes(event.target.name)) updateTenantLeaseWarning();
@@ -2414,6 +2463,7 @@ form.addEventListener("submit", async event => {
   const currentEditor = editing;
   const { key, id } = editing;
   const formData = new FormData(form);
+  if (key === "voidInvoice") return voidInvoice(find("ledger", id));
   if (key === "endLease") return saveLeaseEnd(id, formData);
   if (key === "rentChange") return saveRentChange(id, formData);
   if (key === "spaceMedia") return saveSpaceMedia(formData, submit);
@@ -2609,7 +2659,9 @@ form.addEventListener("submit", async event => {
   if (newTenant) next.tenants = [...data.tenants, newTenant];
   const billing = formData.get("leaseBilling");
   if (key === "leases" && !id && billing) {
-    const date = formData.get("firstInvoiceDate");
+    const frequency = scheduleFrequency(record);
+    const date = billing === "Recurring invoice schedule" && billingIntervalDays(record) ?
+      record.firstRentDue : formData.get("firstInvoiceDate");
     const issue = formData.get("leaseIssueDate");
     const ends = occupancyEnd(record);
     if (!date || date < record.start || (ends && date > ends)) {
@@ -2621,24 +2673,13 @@ form.addEventListener("submit", async event => {
       return;
     }
     const tenants = leaseTenantIds(record);
-    const frequency = billing === "Recurring invoice schedule" ? formData.get("leaseFrequency") : billingFrequencies[0];
-    if (!billingFrequencies.includes(frequency)) {
-      error.textContent = "Choose a billing frequency.";
-      return;
-    }
-    const customAmount = frequency !== billingFrequencies[0];
-    const cents = Math.round(Number(customAmount ? formData.get("leaseInvoiceAmount") : record.rent) * 100);
-    if (customAmount && (!Number.isSafeInteger(cents) || cents <= 0)) {
-      error.textContent = "Enter a positive amount per invoice.";
-      return;
-    }
+    const cents = Math.round(Number(record.rent) * 100);
     const shares = tenants.length === 1 ? [{ tenant: tenants[0], cents }] : tenants.map(tenant => ({
       tenant,
       cents: Math.round(Number(formData.get("share_" + (tenant === newTenant?.id ? "new" : tenant))) * 100)
     })).filter(share => share.cents > 0);
     if (shares.reduce((total, share) => total + share.cents, 0) !== cents) {
-      error.textContent = customAmount ? "The tenant shares must add up to the amount per invoice." :
-        "The tenant shares must add up to the full monthly rent.";
+      error.textContent = "The tenant shares must add up to the rent per billing period.";
       return;
     }
     if (billing === "One-time invoice") next.ledger = [...data.ledger,
