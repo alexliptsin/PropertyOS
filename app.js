@@ -712,14 +712,22 @@ function filterLeases() {
     groups.get(id).push(lease);
   }
   view.querySelector("#lease-count").textContent = matches.length ? matches.length + (matches.length === 1 ? " lease" : " leases") : "No matching leases.";
-  view.querySelector("#lease-groups").innerHTML = [...groups].map(([id, leases]) => {
-    const name = escape(find("properties", id)?.name ?? "Unassigned property");
-    return '<details class="lease-group" open><summary><strong>' + name + '</strong><span>' + leases.length + '</span></summary>' +
-      '<div class="card table" tabindex="0" role="region" aria-label="Leases for ' + name + '"><table><thead><tr>' +
-      ["Status", "Unit or room", "Tenant", "Duration", "Rent", "Actions"]
-        .map(label => '<th scope="col">' + label + '</th>').join("") +
-      '</tr></thead><tbody>' + leases.map(leaseRow).join("") + '</tbody></table></div></details>';
-  }).join("");
+  const grouped = [...groups].flatMap(([id, leases]) => leases.map(lease => ({ id, lease })));
+  paginateTable(view.querySelector("#lease-groups"), grouped, page => {
+    const pageGroups = new Map();
+    for (const { id, lease } of page) {
+      if (!pageGroups.has(id)) pageGroups.set(id, []);
+      pageGroups.get(id).push(lease);
+    }
+    return [...pageGroups].map(([id, leases]) => {
+      const name = escape(find("properties", id)?.name ?? "Unassigned property");
+      return '<details class="lease-group" open><summary><strong>' + name + '</strong><span>' + groups.get(id).length + '</span></summary>' +
+        '<div class="card table" tabindex="0" role="region" aria-label="Leases for ' + name + '"><table><thead><tr>' +
+        ["Status", "Unit or room", "Tenant", "Duration", "Rent", "Actions"]
+          .map(label => '<th scope="col">' + label + '</th>').join("") +
+        '</tr></thead><tbody>' + leases.map(leaseRow).join("") + '</tbody></table></div></details>';
+    }).join("");
+  });
 }
 
 function tenantLeaseLink(lease) {
@@ -785,13 +793,13 @@ function tenantBilling(tenant, leases) {
   return '<div class="overview-sections profile-billing">' +
     section("Active recurring invoices", '<div class="billing-actions">' + action("Invoice", "Create invoice") +
       action("", "Create recurring invoice", "schedules") + '</div>',
-      "No active recurring invoices.", schedules.length && recordTable("schedules", schedules)) +
+      "No active recurring invoices.", schedules.length && tablePlaceholder(schedules, page => recordTable("schedules", page))) +
     section("Deposits", '<div class="billing-actions">' + action("Deposit received", "Record deposit") +
       action(depositApplied, "Apply deposit") + action("Deposit returned", "Return deposit") + '</div>',
       "No deposit records.", deposits.length && depositSummary(deposits)) +
     section("Transaction history", "", "", '<div class="portfolio-filters">' + transactionTypeField("tenant-history") + transactionDateFields("tenant-history") +
       '</div><p id="tenant-history-message" class="muted" role="status"></p><div id="tenant-history-results">' +
-      (history.length ? transactionTable(history) : '<p class="card muted">No transactions recorded.</p>') + '</div>') +
+      (history.length ? tablePlaceholder(newestTransactions(history), transactionTable) : '<p class="card muted">No transactions recorded.</p>') + '</div>') +
     '</div>';
 }
 
@@ -866,8 +874,15 @@ function filterTenants() {
   const status = view.querySelector("#tenant-status").value;
   const rows = [];
   const tenants = [...data.tenants].sort((a, b) => a.name.localeCompare(b.name));
+  const leasesByTenant = new Map();
+  for (const lease of data.leases) {
+    for (const id of new Set(leaseTenantIds(lease))) {
+      if (!leasesByTenant.has(id)) leasesByTenant.set(id, []);
+      leasesByTenant.get(id).push(lease);
+    }
+  }
   for (const tenant of tenants) {
-    const leases = data.leases.filter(lease => leaseTenantIds(lease).includes(tenant.id));
+    const leases = leasesByTenant.get(tenant.id) ?? [];
     const contactMatches = [tenant.name, tenant.email, tenant.phone, tenant.alternateEmail, tenant.alternatePhone]
       .some(value => value?.toLowerCase().includes(search));
     const matches = leases.filter(lease => (!property || propertyFor(lease.space)?.id === property) &&
@@ -875,16 +890,19 @@ function filterTenants() {
     if (!matches.length && (leases.length || property || (status && status !== "No lease") || !contactMatches)) continue;
     const recent = matches.sort((a, b) => b.start.localeCompare(a.start));
     const lease = recent.find(currentLease) ?? recent.find(item => leaseState(item) === "Scheduled") ?? recent[0];
-    const url = recordLink("tenants", tenant.id);
-    rows.push('<tr data-row-link="' + escape(url) + '"><td>' + recordAnchor(url, tenant.name) + '</td>' +
-      '<td>' + escape(tenant.email || "—") + (tenant.phone ? '<small>' + escape(tenant.phone) + '</small>' : "") + '</td>' +
-      '<td>' + (lease ? tenantLeaseLink(lease) : "—") + '</td><td>' + (lease ? leaseState(lease) : "No lease") + '</td></tr>');
+    rows.push({ tenant, lease });
   }
+  const renderRow = ({ tenant, lease }) => {
+    const url = recordLink("tenants", tenant.id);
+    return '<tr data-row-link="' + escape(url) + '"><td>' + recordAnchor(url, tenant.name) + '</td>' +
+      '<td>' + escape(tenant.email || "—") + (tenant.phone ? '<small>' + escape(tenant.phone) + '</small>' : "") + '</td>' +
+      '<td>' + (lease ? tenantLeaseLink(lease) : "—") + '</td><td>' + (lease ? leaseState(lease) : "No lease") + '</td></tr>';
+  };
   view.querySelector("#tenant-count").textContent = rows.length ? rows.length + (rows.length === 1 ? " tenant" : " tenants") : "No matching tenants.";
-  view.querySelector("#tenant-results").innerHTML = rows.length ?
+  paginateTable(view.querySelector("#tenant-results"), rows, page =>
     '<div class="card table tenant-table" tabindex="0" role="region" aria-label="Tenant directory"><table><thead><tr>' +
     ["Tenant", "Contact", "Property and rental space", "Lease status"].map(label => '<th scope="col">' + label + '</th>').join("") +
-    '</tr></thead><tbody>' + rows.join("") + '</tbody></table></div>' : "";
+    '</tr></thead><tbody>' + page.map(renderRow).join("") + '</tbody></table></div>');
 }
 
 const transactionDatePresets = ["All dates", "Current month", "Last 30 days", "Previous month", "Last 3 months",
@@ -924,7 +942,7 @@ function filterTenantHistory() {
     (!from || entry.date >= from) && (!to || entry.date <= to));
   view.querySelector("#tenant-history-message").textContent = invalid ? "The from date must be on or before the to date." :
     entries.length ? "" : transactions.length ? "No matching transactions." : "No transactions recorded.";
-  view.querySelector("#tenant-history-results").innerHTML = entries.length ? transactionTable(entries) : "";
+  paginateTable(view.querySelector("#tenant-history-results"), newestTransactions(entries), transactionTable);
 }
 
 function transactionDateRange(preset) {
@@ -963,13 +981,15 @@ function financialsPage() {
     '</div><div class="metrics lease-metrics ledger-metrics" id="ledger-totals"></div><p class="muted lease-count" id="ledger-count" role="status"></p><div id="ledger-results"></div>';
 }
 
+const newestTransactions = entries => [...entries].sort((a, b) => b.date.localeCompare(a.date));
+
 function transactionTable(entries) {
   const deposits = depositActivity(data.ledger);
   let month = "";
   return '<div class="card table transaction-table" tabindex="0" role="region" aria-label="Transactions"><table><thead><tr>' +
     ["Status", "Due / entry date", "Category", "Rental space", "Contact", "Total", "Balance", "Actions"]
       .map(label => '<th scope="col">' + label + '</th>').join("") +
-    '</tr></thead><tbody>' + [...entries].sort((a, b) => b.date.localeCompare(a.date)).map(invoice => {
+    '</tr></thead><tbody>' + entries.map(invoice => {
       const lease = find("leases", invoice.lease);
       const currency = ledgerProperty(invoice)?.currency;
       const balance = invoice.invoice ? invoiceBalance(invoice) : null;
@@ -1106,12 +1126,12 @@ function invoicePaymentSummary(invoice) {
     '<div><dt>Remaining</dt><dd>' +
     escape(amount(remaining)) + '</dd></div></dl><meter aria-label="Invoice payment progress" min="0" max="' +
     ledgerCents(invoice) + '" value="' + paid + '"></meter><h3>Payment history</h3>' +
-    (payments.length ? '<div class="table" tabindex="0" role="region" aria-label="Payment history"><table><thead><tr>' +
+    (payments.length ? tablePlaceholder(payments, page => '<div class="table" tabindex="0" role="region" aria-label="Payment history"><table><thead><tr>' +
       '<th scope="col">Payment date</th><th scope="col">Method</th><th scope="col">Amount applied</th></tr></thead><tbody>' +
-      payments.map(payment => '<tr><td>' + recordAnchor(recordLink("ledger", payment.id), payment.date) +
+      page.map(payment => '<tr><td>' + recordAnchor(recordLink("ledger", payment.id), payment.date) +
         '</td><td>' + escape(payment.type === depositApplied ? "Deposit applied" : payment.type === "Refund" ?
           "Refund · " + payment.method : payment.method || "—") + '</td><td>' + escape(amount(-ledgerCents(payment))) +
-        '</td></tr>').join("") + '</tbody></table></div>' : '<p class="muted">No payments applied to this invoice.</p>') + '</section>';
+        '</td></tr>').join("") + '</tbody></table></div>') : '<p class="muted">No payments applied to this invoice.</p>') + '</section>';
 }
 
 function recordCell(key, record, descriptor, linkName = true) {
@@ -1201,32 +1221,41 @@ function filterFinancials() {
       escape(money(amounts[key] / 100, currency))).join("<br>") || "—") + '</strong></div>').join("");
   view.querySelector("#ledger-count").textContent = from && to && from > to ? "The from date must be on or before the to date." :
     entries.length ? entries.length + (entries.length === 1 ? " entry" : " entries") : "No matching entries.";
-  const results = view.querySelector("#ledger-results");
-  entries.sort((a, b) => b.date.localeCompare(a.date));
+  paginateTable(view.querySelector("#ledger-results"), newestTransactions(entries), transactionTable);
+}
+
+let pendingTables = [];
+
+function tablePlaceholder(entries, renderRows) {
+  const index = pendingTables.push({ entries, renderRows }) - 1;
+  return '<div data-paginated-table="' + index + '"></div>';
+}
+
+function paginateTable(container, entries, renderRows) {
   const pageSize = 25;
   const pageCount = Math.ceil(entries.length / pageSize);
-  function showPage(page) {
+  function showPage(page, direction) {
     const start = page * pageSize;
-    results.innerHTML = entries.length ? transactionTable(entries.slice(start, start + pageSize)) : "";
+    container.innerHTML = entries.length ? renderRows(entries.slice(start, start + pageSize)) : "";
     if (pageCount <= 1) return;
-    results.insertAdjacentHTML("beforeend", '<nav class="transaction-statuses" aria-label="Transaction pages">' +
-      '<button type="button" class="secondary" data-ledger-previous>Previous</button>' +
+    container.insertAdjacentHTML("beforeend", '<nav class="transaction-statuses" aria-label="Table pages">' +
+      '<button type="button" class="secondary" data-table-previous>Previous</button>' +
       '<span role="status">' + (start + 1) + '–' + Math.min(start + pageSize, entries.length) + ' of ' + entries.length + '</span>' +
-      '<button type="button" class="secondary" data-ledger-next>Next</button></nav>');
-    const previous = results.querySelector("[data-ledger-previous]");
-    const next = results.querySelector("[data-ledger-next]");
+      '<button type="button" class="secondary" data-table-next>Next</button></nav>');
+    const previous = container.querySelector("[data-table-previous]");
+    const next = container.querySelector("[data-table-next]");
     previous.disabled = page === 0;
     next.disabled = page === pageCount - 1;
-    for (const [button, offset] of [[previous, -1], [next, 1]]) {
-      button.addEventListener("click", () => {
-        showPage(page + offset);
-        const replacement = results.querySelector(offset < 0 ? "[data-ledger-previous]" : "[data-ledger-next]");
-        (replacement.disabled ? results.querySelector("nav button:not(:disabled)") : replacement).focus();
-      });
+    previous.addEventListener("click", () => showPage(page - 1, "previous"));
+    next.addEventListener("click", () => showPage(page + 1, "next"));
+    if (direction) {
+      const control = direction === "previous" ? previous : next;
+      (control.disabled ? (control === previous ? next : previous) : control).focus();
     }
   }
   showPage(0);
 }
+
 
 const scheduleFrequency = schedule => schedule.frequency || billingFrequencies[0];
 const billingIntervalDays = schedule => ({ Weekly: 7, "Every two weeks": 14 })[scheduleFrequency(schedule)] || 0;
@@ -1322,7 +1351,7 @@ function filterSchedules() {
   read("count").textContent = matches.length === 1 ? "1 recurring invoice schedule" :
     matches.length ? matches.length + " recurring invoice schedules" :
     rows.length ? "No recurring invoice schedules match these filters." : "No recurring invoices yet.";
-  read("results").innerHTML = matches.length ? recordTable("schedules", matches) : "";
+  paginateTable(read("results"), matches, page => recordTable("schedules", page));
 }
 
 function rentSchedules(leaseId) {
@@ -1562,7 +1591,7 @@ function records(key) {
   const base = scope ? propertyLink(key, scope.id) : "#" + key;
   const intro = showLegacy ? heading("Unassigned rooms", "", recordAnchor(base, "Back to Units")) :
     key === "spaces" ? heading("Units", "Open a unit to see its details.", add) : heading(title, summary, add);
-  return intro + (entries.length ? recordTable(key, entries, key === "spaces" && !showLegacy) : '<p class="card">No records yet.</p>') +
+  return intro + (entries.length ? tablePlaceholder(entries, page => recordTable(key, page, key === "spaces" && !showLegacy)) : '<p class="card">No records yet.</p>') +
     (!showLegacy && legacyRooms.length ? '<p>' + recordAnchor(base + (scope ? "&" : "?") + "legacyRooms", "View unassigned rooms") + '</p>' : "") +
     archivedRecords("Archived units", archived.map(unit =>
       '<div class="archived-record">' + escape(labelFor("spaces", unit.id)) + actionMenu("Actions for " + unit.name, archiveAction("spaces", unit)) + '</div>').join(""));
@@ -1624,7 +1653,7 @@ function reportsPage() {
     (vacant ? ' aria-current="page"' : "") + '>Vacant rentals</a></nav>';
   const headings = vacant ? ["Property", "Rental space", "Rental type", "Next scheduled lease"] :
     ["Property", "Rental space", "Tenants", "Lease term", "Rent per billing period"];
-  const rows = rentals.map(item => {
+  const renderRow = item => {
     const space = vacant ? item : find("spaces", item.space);
     const property = space && find("properties", space.property);
     if (!space || !property) return "";
@@ -1642,11 +1671,11 @@ function reportsPage() {
       recordAnchor(recordLink("tenants", id, false), labelFor("tenants", id))).join(", ") + '</td><td>' +
       recordAnchor(recordLink("leases", item.id, false), leaseStatus(item)) + '</td><td>' +
       escape(money(Number(effectiveRent(item, today, "rent")), property.currency)) + '</td></tr>';
-  }).join("");
+  };
   return heading("Reports", "Portfolio status as of " + today) + navigation +
-    (rows ? '<div class="card table" tabindex="0" role="region" aria-label="' + (vacant ? "Vacant rentals" : "Rent roll") +
+    (rentals.length ? tablePlaceholder(rentals, page => '<div class="card table" tabindex="0" role="region" aria-label="' + (vacant ? "Vacant rentals" : "Rent roll") +
       '"><table><thead><tr>' + headings.map(label => '<th scope="col">' + label + '</th>').join("") +
-      '</tr></thead><tbody>' + rows + '</tbody></table></div>' :
+      '</tr></thead><tbody>' + page.map(renderRow).join("") + '</tbody></table></div>') :
       '<p class="card">' + (vacant ? "No vacant units or rooms." : "No active leases.") + '</p>');
 }
 
@@ -1666,11 +1695,17 @@ function render() {
   const detailProperty = detail && (key === "spaces" ? detail.property :
     propertyFor(key === "maintenance" ? detail.space : find("leases", detail.lease)?.space)?.id);
   const visibleDetail = detail && (!scope || detailProperty === scope.id);
+  pendingTables = [];
   const page = visibleDetail ? recordDetails(key, detail) : key === "overview" ? dashboard() : key === "properties" ? portfolio() : key === "leases" ? leasesPage() :
     key === "tenants" ? tenantsPage() : key === "ledger" ? financialsPage() : key === "schedules" ? schedulesPage() :
     key === "compliance" ? compliance() : key === "reports" ? reportsPage() : records(key);
   view.innerHTML = scope ? propertyWorkspace(scope, key) + '<section class="property-section">' +
     page.replace("<h1>", "<h2>").replace("</h1>", "</h2>") + '</section>' : page;
+  for (const table of view.querySelectorAll("[data-paginated-table]")) {
+    const { entries, renderRows } = pendingTables[Number(table.dataset.paginatedTable)];
+    paginateTable(table, entries, renderRows);
+  }
+  pendingTables = [];
   if (key === "properties") filterPortfolio();
   if (key === "overview") renderPaymentTrend();
   if (key === "leases") filterLeases();
