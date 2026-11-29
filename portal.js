@@ -91,7 +91,7 @@ function monthlyIncome(properties, workspaces, asOf) {
   return totals;
 }
 
-function managerDashboard(properties, spaces, leases, workspaces, composite, money, asOf) {
+function managerDashboard(properties, spaces, leases, workspaces, composite, money, asOf, selectedCurrency) {
   const element = (tag, value, className) => {
     const node = document.createElement(tag);
     if (value !== undefined) node.textContent = value;
@@ -141,7 +141,7 @@ function managerDashboard(properties, spaces, leases, workspaces, composite, mon
   const year = Number(asOf.slice(0, 4));
   const monthFormat = new Intl.DateTimeFormat("en-CA", { month: "short", timeZone: "UTC" });
   section.append(element("p", year + " · Income after refunds, excluding deposits held. Amounts are in their original currencies.", "portal-summary-note"));
-  const series = ["CAD", "USD"].map(currency => ({
+  const series = (selectedCurrency ? [selectedCurrency] : ["CAD", "USD"]).map(currency => ({
     currency, months: totals.get(currency) ?? Array(12).fill(0)
   }));
   const legend = element("ul", undefined, "portal-income-legend");
@@ -179,6 +179,7 @@ function managerDashboard(properties, spaces, leases, workspaces, composite, mon
     const column = element("li");
     const plot = element("div", undefined, "portal-income-plot");
     plot.setAttribute("aria-hidden", "true");
+    if (selectedCurrency) plot.classList.add("portal-income-single");
     plot.style.setProperty("--zero", zero + "%");
     plot.style.setProperty("--grid-step", (100 * step / span) + "%");
     const name = monthFormat.format(Date.UTC(year, month, 1));
@@ -243,8 +244,10 @@ async function showWorkspace() {
   if (manager) {
     const filters = document.createElement("div");
     filters.className = "portfolio-filters";
-    filters.innerHTML = '<label>Location<select><option value="">All locations</option><option value="CA">Canada</option><option value="US">United States</option></select></label>';
-    const country = filters.querySelector("select");
+    filters.innerHTML = '<label>Location<select name="country"><option value="">All locations</option><option value="CA">Canada</option><option value="US">United States</option></select></label>' +
+      '<label>Currency<select name="currency"><option value="">Both</option><option>CAD</option><option>USD</option></select></label>';
+    const country = filters.querySelector('[name="country"]');
+    const currency = filters.querySelector('[name="currency"]');
     country.disabled = !workspaces;
     const dashboard = document.createElement("div");
     dashboard.className = "portal-filtered-dashboard";
@@ -255,26 +258,40 @@ async function showWorkspace() {
       })) : workspaces;
       const propertyKeys = new Set(scopedWorkspaces?.flatMap(workspace =>
         workspace.properties.map(property => composite({ portfolio_id: workspace.portfolioId }, property.id))));
-      const scopedProperties = country.value ? properties.filter(property => propertyKeys.has(composite(property))) : properties;
-      dashboard.replaceChildren(...managerDashboard(scopedProperties, spaces, leases, scopedWorkspaces, composite, money, asOf));
+      const scopedProperties = properties.filter(property => (!country.value || propertyKeys.has(composite(property))) &&
+        (!currency.value || property.currency === currency.value));
+      dashboard.replaceChildren(...managerDashboard(scopedProperties, spaces, leases, scopedWorkspaces, composite, money, asOf, currency.value));
     };
-    country.addEventListener("change", renderDashboard);
+    filters.addEventListener("change", renderDashboard);
     renderDashboard();
     records.replaceChildren(filters, dashboard);
-  } else records.replaceChildren(
-    section("My rental", spaces.map(space => {
+  } else {
+    const filters = document.createElement("div");
+    filters.className = "portfolio-filters";
+    filters.innerHTML = '<label>Currency<select><option value="">Both</option><option>CAD</option><option>USD</option></select></label>';
+    const currency = filters.querySelector("select");
+    const rental = document.createElement("div");
+    rental.className = "portal-filtered-dashboard";
+    const matches = code => !currency.value || currency.value === code;
+    const renderRental = () => rental.replaceChildren(
+    section("My rental", spaces.filter(space => matches(propertyIndex.get(composite(space, space.property_id))?.currency)).map(space => {
       const property = propertyIndex.get(composite(space, space.property_id));
       return [property?.name, property?.address, space.name].filter(Boolean).join(" · ");
     })),
-    section("My leases", leases.map(lease => {
+    section("My leases", leases.flatMap(lease => {
       const space = spaceIndex.get(composite(lease, lease.space_id));
       const property = space && propertyIndex.get(composite(space, space.property_id));
-      return [space?.name, "Starts " + lease.start_date, lease.confirmed_end_date && "Ends " + lease.confirmed_end_date,
+      if (!matches(property?.currency || "CAD")) return [];
+      return [[space?.name, "Starts " + lease.start_date, lease.confirmed_end_date && "Ends " + lease.confirmed_end_date,
         lease.fixed_end_date && "Fixed term ends " + lease.fixed_end_date,
-        money(lease.rent_cents, property?.currency || "CAD"), label[lease.billing_frequency]].filter(Boolean).join(" · ");
+        money(lease.rent_cents, property?.currency || "CAD"), label[lease.billing_frequency]].filter(Boolean).join(" · ")];
     })),
-    section("My invoices", invoices.map(invoiceLine))
-  );
+    section("My invoices", invoices.filter(invoice => matches(invoice.currency)).map(invoiceLine))
+    );
+    currency.addEventListener("change", renderRental);
+    renderRental();
+    records.replaceChildren(filters, rental);
+  }
   subtitle.textContent = manager ? "Manager preview" : needsPortfolio ? "Set up your portfolio" : "Tenant portal";
   description.hidden = mode.hidden = social.hidden = true;
   portfolioForm.hidden = !needsPortfolio;

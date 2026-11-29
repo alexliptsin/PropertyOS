@@ -292,7 +292,7 @@ function propertyCard(property) {
   const occupancy = unitWeightedOccupancy(rentable, isOccupied);
   const address = [property.address, property.location, property.jurisdiction, property.postal].filter(Boolean).join(", ");
   const country = propertyCountry(property);
-  return '<article class="card property-card" data-vacant="' + (rentable.length - occupied) + '" data-country="' + country +
+  return '<article class="card property-card" data-vacant="' + (rentable.length - occupied) + '" data-currency="' + escape(property.currency) + '" data-country="' + country +
     '" data-model="' + escape(model) + '" data-search="' +
     escape([property.name, address, propertyType(property), property.buildingType, property.propertyType, model].join(" ").toLowerCase()) + '">' +
     (photoPattern.test(property.photo) ? '<img class="property-photo" src="' + escape(property.photo) + '" alt="Exterior or interior of ' + escape(property.name) + '">' : "") +
@@ -323,7 +323,7 @@ function portfolio() {
     '<label>Rental model<select id="property-model"><option value="">All rental models</option>' +
     rentalModels.map(model => '<option>' + escape(model) + '</option>').join("") + '</select></label>' +
     '<label>Occupancy<select id="property-occupancy"><option value="">Any occupancy</option><option value="vacant">Has vacancies</option></select></label>' +
-    countryFilter() + '</div>' +
+    countryFilter() + currencyFilter() + '</div>' +
     '<p class="muted" id="property-count" role="status"></p><div class="portfolio-grid">' +
     data.properties.filter(property => !property.archived).map(propertyCard).join("") + '</div>' +
     archivedRecords("Archived properties", data.properties.filter(property => property.archived).map(property =>
@@ -331,12 +331,22 @@ function portfolio() {
 }
 
 let selectedCountry = "";
+let selectedCurrency = "";
 const propertyCountry = property => /^(CA|US)(?:-|$)/i.exec(property?.jurisdiction?.trim() ?? "")?.[1].toUpperCase() ?? "";
 const matchesCountry = property => !selectedCountry || propertyCountry(property) === selectedCountry;
 function countryFilter() {
   return '<label>Location<select id="property-country"><option value="">All locations</option>' +
     '<option value="CA"' + (selectedCountry === "CA" ? ' selected' : '') + '>Canada</option>' +
     '<option value="US"' + (selectedCountry === "US" ? ' selected' : '') + '>United States</option></select></label>';
+}
+
+const matchesCurrency = property => !selectedCurrency || property?.currency === selectedCurrency;
+const matchesFinancialProperty = property => matchesCountry(property) && matchesCurrency(property);
+function currencyFilter() {
+  return '<label>Currency<select id="workspace-currency">' +
+    [["", "Both"], ["CAD", "CAD"], ["USD", "USD"]].map(([value, label]) =>
+      '<option value="' + value + '"' + (selectedCurrency === value ? ' selected' : '') + '>' + label + '</option>').join("") +
+    '</select></label>';
 }
 
 function filterPortfolio() {
@@ -347,7 +357,7 @@ function filterPortfolio() {
   let count = 0;
   for (const card of view.querySelectorAll(".property-card")) {
     card.hidden = !card.dataset.search.includes(search) || (model && model !== card.dataset.model) ||
-      (vacancy && Number(card.dataset.vacant) <= 0) || (country && card.dataset.country !== country);
+      (vacancy && Number(card.dataset.vacant) <= 0) || (country && card.dataset.country !== country) || (selectedCurrency && card.dataset.currency !== selectedCurrency);
     if (!card.hidden) count++;
   }
   view.querySelector("#property-count").textContent = count ? count + (count === 1 ? " property" : " properties") : "No matching properties.";
@@ -462,20 +472,20 @@ function unitWeightedOccupancy(spaces, isOccupied) {
 }
 
 function dashboard() {
-  const active = data.leases.filter(lease => currentLease(lease) && matchesCountry(propertyFor(lease.space)));
-  const spaces = rentableSpaces(data.spaces.filter(space => activeSpace(space) && matchesCountry(find("properties", space.property))));
+  const active = data.leases.filter(lease => currentLease(lease) && matchesFinancialProperty(propertyFor(lease.space)));
+  const spaces = rentableSpaces(data.spaces.filter(space => activeSpace(space) && matchesFinancialProperty(find("properties", space.property))));
   const occupied = new Set(active.map(lease => lease.space));
   const occupancy = unitWeightedOccupancy(spaces, space => occupied.has(space.id) || occupied.has(space.unit));
-  const open = data.maintenance.filter(ticket => matchesCountry(propertyFor(ticket.space)) && !["Resolved", "Completed", "Closed"].includes(ticket.status));
+  const open = data.maintenance.filter(ticket => matchesFinancialProperty(propertyFor(ticket.space)) && !["Resolved", "Completed", "Closed"].includes(ticket.status));
   const balances = {};
   for (const entry of data.ledger.filter(entry => entry.invoice)) {
     const currency = propertyFor(find("leases", entry.lease)?.space)?.currency;
-    if (!currency || !matchesCountry(ledgerProperty(entry))) continue;
+    if (!currency || !matchesFinancialProperty(ledgerProperty(entry))) continue;
     balances[currency] = (balances[currency] ?? 0) + invoiceBalance(entry).remaining;
   }
   const net = Object.entries(balances).sort(([a], [b]) => a.localeCompare(b))
     .map(([currency, cents]) => money(cents / 100, currency));
-  const metrics = [["Properties", data.properties.filter(property => !property.archived && matchesCountry(property)).length, "properties"], ["Occupancy", occupancy, "spaces"],
+  const metrics = [["Properties", data.properties.filter(property => !property.archived && matchesFinancialProperty(property)).length, "properties"], ["Occupancy", occupancy, "spaces"],
     ["Outstanding invoices", net, "ledger"], ["Open requests", open.length, "maintenance"]];
   const upcoming = fixedTermsEnding(active, 60).sort((a, b) => a.end.localeCompare(b.end));
   return '<div class="portfolio-overview">' + heading("Portfolio overview", "See occupancy, balances, and work that needs attention.",
@@ -488,15 +498,14 @@ function dashboard() {
     '<div class="overview-sections"><div class="grid">' + occupancyCard("Units", "Unit", active) + occupancyCard("Rooms", "Room", active) + '</div>' +
     '<section class="card"><div class="overview-header"><h2>Income and expenses</h2><a href="#ledger">Financials</a></div>' +
     '<div class="portfolio-filters"><label>Period<select id="payment-period"><option value="3">3 months</option><option value="6" selected>6 months</option><option value="12">12 months</option></select></label>' +
-    '<label>Currency<select id="payment-currency">' + [...new Set(data.properties.filter(matchesCountry).map(property => property.currency))].sort()
-      .map(currency => '<option>' + escape(currency) + '</option>').join("") + '</select></label></div><div id="payment-trend" aria-live="polite"></div></section>' +
+    '</div><div id="payment-trend" aria-live="polite"></div></section>' +
     '<div class="grid">' +
     listCard("Open maintenance", open.slice(0, 5).map(ticket => [ticket.name, ticket.priority, recordLink("maintenance", ticket.id)]), "No open requests.", "maintenance") +
     leaseAgenda(upcoming) + '</div></div></div>';
 }
 
 function occupancyCard(title, type, active) {
-  const spaces = rentableSpaces(data.spaces.filter(space => activeSpace(space) && matchesCountry(find("properties", space.property)))).filter(space => space.type === type || (type === "Unit" && space.type === unitByRoom));
+  const spaces = rentableSpaces(data.spaces.filter(space => activeSpace(space) && matchesFinancialProperty(find("properties", space.property)))).filter(space => space.type === type || (type === "Unit" && space.type === unitByRoom));
   const occupied = new Set(active.map(lease => lease.space));
   const filled = spaces.filter(space => occupied.has(space.id) || occupied.has(space.unit)).length;
   const percent = spaces.length ? Math.round(100 * filled / spaces.length) : 0;
@@ -511,9 +520,9 @@ function leaseAgenda(upcoming) {
   const events = [
     ...upcoming.filter(lease => lease.end !== lease.tenancyEnd)
       .map(lease => ({ lease, date: lease.end, title: "Fixed term ends" })),
-    ...data.leases.filter(lease => matchesCountry(propertyFor(lease.space)) && lease.start > today && lease.start <= through)
+    ...data.leases.filter(lease => matchesFinancialProperty(propertyFor(lease.space)) && lease.start > today && lease.start <= through)
       .map(lease => ({ lease, date: lease.start, title: "Lease starts" })),
-    ...data.leases.filter(lease => matchesCountry(propertyFor(lease.space)) && lease.tenancyEnd >= today && lease.tenancyEnd <= through)
+    ...data.leases.filter(lease => matchesFinancialProperty(propertyFor(lease.space)) && lease.tenancyEnd >= today && lease.tenancyEnd <= through)
       .map(lease => ({ lease, date: lease.tenancyEnd, title: "Confirmed tenancy ends" }))
   ].sort((a, b) => a.date.localeCompare(b.date));
   return '<section class="card"><div class="overview-header"><h2>Next 60 days</h2><a href="#leases">Leases</a></div>' +
@@ -523,13 +532,17 @@ function leaseAgenda(upcoming) {
 }
 
 function renderPaymentTrend() {
-  const currency = view.querySelector("#payment-currency").value;
+  const currencies = [...new Set(data.properties.filter(matchesFinancialProperty).map(property => property.currency))].sort();
   const months = Number(view.querySelector("#payment-period").value);
   const trend = view.querySelector("#payment-trend");
-  if (!currency) {
+  if (!currencies.length) {
     trend.innerHTML = '<p class="muted">Add a property to track payments.</p>';
     return;
   }
+  trend.innerHTML = currencies.map(currency => paymentTrend(currency, months)).join("");
+}
+
+function paymentTrend(currency, months) {
   const [year, month] = today.split("-").map(Number);
   const totals = new Map();
   for (let offset = months - 1; offset >= 0; offset--) {
@@ -539,7 +552,7 @@ function renderPaymentTrend() {
   }
   for (const entry of data.ledger) {
     const bucket = totals.get(entry.date.slice(0, 7));
-    if (!bucket || entry.date > today || !matchesCountry(ledgerProperty(entry)) || ledgerProperty(entry)?.currency !== currency) continue;
+    if (!bucket || entry.date > today || !matchesFinancialProperty(ledgerProperty(entry)) || ledgerProperty(entry)?.currency !== currency) continue;
     if (entry.type === "Expense") bucket.expenses += ledgerCents(entry);
     bucket.income += cashIncomeCents(entry);
   }
@@ -551,7 +564,7 @@ function renderPaymentTrend() {
   const series = (label, cents, style) => '<div class="accounting-series"><span>' + label + '</span>' +
     '<span class="payment-track ' + style + '" aria-hidden="true"><span style="width:' +
     (100 * Math.abs(cents) / maximum) + '%"></span></span><strong>' + amount(cents) + '</strong></div>';
-  trend.innerHTML = '<dl class="property-stats accounting-totals"><div><dt>Income after refunds</dt><dd>' + amount(income) +
+  return '<h3>' + escape(currency) + '</h3><dl class="property-stats accounting-totals"><div><dt>Income after refunds</dt><dd>' + amount(income) +
     '</dd></div><div><dt>Expenses</dt><dd>' + amount(expenses) + '</dd></div><div><dt>Income less expenses</dt><dd>' +
     amount(income - expenses) + '</dd></div></dl><ul class="accounting-months">' + rows.map(row =>
       '<li><strong>' + escape(row.label) + '</strong><div>' + series("Income", row.income, "income-track") +
@@ -718,7 +731,7 @@ function filterLeases() {
   const matches = data.leases.filter(lease => {
     const building = propertyFor(lease.space);
     const searchable = labelFor("leases", lease.id).toLowerCase();
-    return (scope || linkedLease || matchesCountry(building)) && (!linkedLease || linkedLease.id === lease.id) && (!property || building?.id === property) &&
+    return (scope || linkedLease || matchesFinancialProperty(building)) && (!linkedLease || linkedLease.id === lease.id) && (!property || building?.id === property) &&
       (!status || leaseState(lease) === status) && searchable.includes(search);
   });
   for (const lease of matches.sort((first, second) => second.start.localeCompare(first.start))) {
@@ -759,11 +772,12 @@ function tenantsPage() {
   const tenant = find("tenants", routeParams().get("tenant"));
   const scope = propertyScope();
   if (tenant) {
-    const leases = tenantLeases(tenant, scope);
+    const leases = tenantLeases(tenant, scope).filter(lease => scope || matchesCurrency(propertyFor(lease.space)));
     const contact = views.tenants.fields.filter(field => field.key !== "name" && tenant[field.key]);
     return '<p class="scope-link">' + recordAnchor(scope ? propertyLink("tenants", scope.id) : "#tenants", "Back to tenants") + '</p>' +
       heading(tenant.name, "Tenant profile", '<div class="billing-actions"><button class="secondary" data-edit="' +
         escape(tenant.id) + '">Edit tenant</button><button data-add="leases">Add lease</button></div>') +
+      (scope ? "" : '<div class="portfolio-filters">' + currencyFilter() + '</div>') +
       '<div class="grid"><section class="card"><h2>Contact details</h2><dl class="tenant-contact">' +
       contact.map(field => '<div><dt>' + escape(field.label) + '</dt><dd>' + escape(tenant[field.key]) + '</dd></div>').join("") +
       '</dl></section><section class="card"><h2>Lease history</h2>' +
@@ -949,7 +963,7 @@ function selectedTransactionDates(prefix) {
 
 function filterTenantHistory() {
   const tenant = find("tenants", routeParams().get("tenant"));
-  const { transactions } = tenantBillingEntries(tenant, tenantLeases(tenant, propertyScope()));
+  const { transactions } = tenantBillingEntries(tenant, tenantLeases(tenant, propertyScope()).filter(lease => propertyScope() || matchesCurrency(propertyFor(lease.space))));
   const [from, to] = selectedTransactionDates("tenant-history");
   const type = view.querySelector("#tenant-history-type").value;
   const invalid = from && to && from > to;
@@ -993,7 +1007,7 @@ function financialsPage() {
     transactionDateFields("ledger") +
     (scope ? "" : '<label>Property<select id="ledger-property"><option value="">All properties</option>' +
       data.properties.map(property => '<option value="' + escape(property.id) + '">' + escape(property.name) + '</option>').join("") + '</select></label>') +
-    '</div><p class="muted">Summary for the selected date range and property.</p><div class="metrics lease-metrics ledger-metrics" id="ledger-totals"></div><p class="muted lease-count" id="ledger-count" role="status"></p><div id="ledger-results"></div>';
+    '</div><p class="muted">Summary for the selected date range, location, property, and currency.</p><div class="metrics lease-metrics ledger-metrics" id="ledger-totals"></div><p class="muted lease-count" id="ledger-count" role="status"></p><div id="ledger-results"></div>';
 }
 
 const newestTransactions = entries => [...entries].sort((a, b) => b.date.localeCompare(a.date));
@@ -1201,7 +1215,7 @@ function filterFinancials() {
     const entry = heldEntries.get(original.id) ?? original;
     const date = entry.date;
     const building = ledgerProperty(entry);
-    if ((!scope && !matchesCountry(building)) || (property && building?.id !== property) || (from && date < from) || (to && date > to)) continue;
+    if ((!scope && !matchesFinancialProperty(building)) || (property && building?.id !== property) || (from && date < from) || (to && date > to)) continue;
     const balance = entry.invoice ? invoiceBalance(entry, settlements.get(entry.id) ?? []) : null;
     const currency = building?.currency;
     if (currency) {
@@ -1339,7 +1353,7 @@ function filterSchedules() {
     return { schedule, property: space?.property,
       unit: space?.unit || (space?.type !== "Room" ? space?.id : undefined),
       room: space?.type === "Room" ? space.id : undefined };
-  }).filter(row => scope ? row.property === scope.id : matchesCountry(find("properties", row.property)));
+  }).filter(row => scope ? row.property === scope.id : matchesFinancialProperty(find("properties", row.property)));
 
   const options = (field, rows, fieldName, allLabel, labelForValue, extras = []) => {
     const select = read(field);
@@ -1662,10 +1676,10 @@ function compliance() {
 
 function reportsPage() {
   const vacant = routeParams().get("mode") === "vacant";
-  const active = data.leases.filter(lease => currentLease(lease) && matchesCountry(propertyFor(lease.space)));
+  const active = data.leases.filter(lease => currentLease(lease) && matchesFinancialProperty(propertyFor(lease.space)));
   const activeSpaces = new Set(active.map(lease => lease.space));
   const rentals = vacant ? rentableSpaces(data.spaces.filter(activeSpace))
-    .filter(space => matchesCountry(find("properties", space.property)) && !activeSpaces.has(space.id) && !activeSpaces.has(space.unit)) : active;
+    .filter(space => matchesFinancialProperty(find("properties", space.property)) && !activeSpaces.has(space.id) && !activeSpaces.has(space.unit)) : active;
   const navigation = '<nav class="property-tabs" aria-label="Reports"><a href="#reports"' +
     (vacant ? "" : ' aria-current="page"') + '>Rent roll</a><a href="#reports?mode=vacant"' +
     (vacant ? ' aria-current="page"' : "") + '>Vacant rentals</a></nav>';
@@ -1721,7 +1735,8 @@ function render() {
     page.replace("<h1>", "<h2>").replace("</h1>", "</h2>") + '</section>' : page;
   if (!scope && !visibleDetail && ["overview", "spaces", "tenants", "leases", "ledger", "schedules", "reports", "maintenance"].includes(key) &&
     !(key === "tenants" && !view.querySelector("#tenant-search"))) {
-    view.querySelector(".heading")?.insertAdjacentHTML("afterend", '<div class="portfolio-filters">' + countryFilter() + '</div>');
+    view.querySelector(".heading")?.insertAdjacentHTML("afterend", '<div class="portfolio-filters">' + countryFilter() +
+      (["overview", "leases", "ledger", "schedules", "reports"].includes(key) ? currencyFilter() : "") + '</div>');
   }
   for (const table of view.querySelectorAll("[data-paginated-table]")) {
     const { entries, renderRows } = pendingTables[Number(table.dataset.paginatedTable)];
@@ -2513,24 +2528,25 @@ view.addEventListener("click", event => {
   if (button?.dataset.edit) openEditor(button.dataset.recordKey || route(), button.dataset.edit, button.dataset.entry);
 });
 view.addEventListener("input", event => {
-  if (event.target.id === "property-country") {
-    selectedCountry = event.target.value;
+  if (event.target.matches("#property-country, #workspace-currency")) {
+    if (event.target.id === "property-country") selectedCountry = event.target.value;
+    else selectedCurrency = event.target.value;
     const key = route();
     if (key === "properties") filterPortfolio();
-    else if (key === "tenants") filterTenants();
+    else if (key === "tenants" && view.querySelector("#tenant-search")) filterTenants();
     else if (key === "leases") filterLeases();
     else if (key === "ledger") filterFinancials();
     else if (key === "schedules") filterSchedules();
     else {
       render();
-      view.querySelector("#property-country")?.focus();
+      view.querySelector("#" + event.target.id)?.focus();
     }
     return;
   }
   if (event.target.matches("#property-search, #property-model, #property-occupancy")) filterPortfolio();
   if (event.target.matches("#lease-search, #lease-filter, #lease-property")) filterLeases();
   if (event.target.matches("#tenant-search, #tenant-property, #tenant-status")) filterTenants();
-  if (event.target.matches("#payment-period, #payment-currency")) renderPaymentTrend();
+  if (event.target.matches("#payment-period")) renderPaymentTrend();
   if (event.target.matches("#ledger-type")) {
     for (const option of view.querySelectorAll("[data-ledger-status]")) {
       option.setAttribute("aria-pressed", option.dataset.ledgerStatus === "All");
