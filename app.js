@@ -292,7 +292,7 @@ function propertyCard(property) {
   const occupancy = unitWeightedOccupancy(rentable, isOccupied);
   const address = [property.address, property.location, property.jurisdiction, property.postal].filter(Boolean).join(", ");
   const country = propertyCountry(property);
-  return '<article class="card property-card" data-vacant="' + (rentable.length - occupied) + '" data-currency="' + escape(property.currency) + '" data-country="' + country +
+  return '<article class="card property-card" data-vacant="' + (rentable.length - occupied) + '" data-country="' + country +
     '" data-model="' + escape(model) + '" data-search="' +
     escape([property.name, address, propertyType(property), property.buildingType, property.propertyType, model].join(" ").toLowerCase()) + '">' +
     (photoPattern.test(property.photo) ? '<img class="property-photo" src="' + escape(property.photo) + '" alt="Exterior or interior of ' + escape(property.name) + '">' : "") +
@@ -323,7 +323,7 @@ function portfolio() {
     '<label>Rental model<select id="property-model"><option value="">All rental models</option>' +
     rentalModels.map(model => '<option>' + escape(model) + '</option>').join("") + '</select></label>' +
     '<label>Occupancy<select id="property-occupancy"><option value="">Any occupancy</option><option value="vacant">Has vacancies</option></select></label>' +
-    countryFilter() + currencyFilter() + '</div>' +
+    countryFilter() + '</div>' +
     '<p class="muted" id="property-count" role="status"></p><div class="portfolio-grid">' +
     data.properties.filter(property => !property.archived).map(propertyCard).join("") + '</div>' +
     archivedRecords("Archived properties", data.properties.filter(property => property.archived).map(property =>
@@ -357,7 +357,7 @@ function filterPortfolio() {
   let count = 0;
   for (const card of view.querySelectorAll(".property-card")) {
     card.hidden = !card.dataset.search.includes(search) || (model && model !== card.dataset.model) ||
-      (vacancy && Number(card.dataset.vacant) <= 0) || (country && card.dataset.country !== country) || (selectedCurrency && card.dataset.currency !== selectedCurrency);
+      (vacancy && Number(card.dataset.vacant) <= 0) || (country && card.dataset.country !== country);
     if (!card.hidden) count++;
   }
   view.querySelector("#property-count").textContent = count ? count + (count === 1 ? " property" : " properties") : "No matching properties.";
