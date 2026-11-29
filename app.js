@@ -128,7 +128,16 @@ const form = document.querySelector("#record-form");
 const status = document.querySelector("#status");
 const error = document.querySelector("#form-error");
 const escape = value => String(value ?? "").replace(/[&<>"']/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]);
-const find = (key, id) => data[key].find(record => record.id === id);
+const recordIndexes = new WeakMap();
+const find = (key, id) => {
+  const records = data[key];
+  let index = recordIndexes.get(records);
+  if (!index) {
+    index = new Map(records.map(record => [record.id, record]));
+    recordIndexes.set(records, index);
+  }
+  return index.get(id);
+};
 const leaseTenantIds = lease => [lease.tenant, ...(lease.additionalTenants ?? [])];
 const leaseTenantNames = lease => leaseTenantIds(lease).map(id => labelFor("tenants", id)).join(", ");
 const depositApplied = "Deposit applied";
@@ -384,16 +393,32 @@ function cashIncomeCents(entry) {
 }
 
 function invoicePayments(invoiceId, through, excludeId) {
-  return data.ledger.filter(entry => (entry.type === "Payment" || entry.type === depositApplied) && entry.invoiceId === invoiceId &&
+  return invoiceSettlements(invoiceId).filter(entry => (entry.type === "Payment" || entry.type === depositApplied) &&
     entry.id !== excludeId && (!through || entry.date <= through));
+}
+
+const settlementIndexes = new WeakMap();
+function invoiceSettlements(invoiceId) {
+  let index = settlementIndexes.get(data.ledger);
+  if (!index) {
+    index = new Map();
+    for (const entry of data.ledger) {
+      if (!entry.invoiceId) continue;
+      if (!index.has(entry.invoiceId)) index.set(entry.invoiceId, []);
+      index.get(entry.invoiceId).push(entry);
+    }
+    settlementIndexes.set(data.ledger, index);
+  }
+  return index.get(invoiceId) ?? [];
 }
 
 function paymentTotal(entries) {
   return entries.reduce((sum, entry) => sum - ledgerCents(entry), 0);
 }
 
-function invoiceBalance(invoice, entries = data.ledger) {
+function invoiceBalance(invoice) {
   if (invoice.voidedOn) return { paid: 0, refunded: 0, remaining: 0, status: "Void", overdue: false };
+  const entries = invoiceSettlements(invoice.id);
   const total = ledgerCents(invoice);
   const paid = paymentTotal(entries.filter(entry => (entry.type === "Payment" || entry.type === depositApplied) &&
     entry.invoiceId === invoice.id && entry.date <= today));
@@ -1075,8 +1100,9 @@ function invoiceActions(invoice, deposits) {
       .reduce((balance, entry) => balance + (entry.type === "Deposit received" ? depositCents(entry) : -depositCents(entry)), 0) > 0);
   const action = (key, label) => '<button type="button" class="secondary" data-invoice-action="' + key + '" data-invoice-id="' + id + '">' + label + '</button>';
   const canReturn = deposit && balance.paid >= ledgerCents(invoice) && tenants.some(billedTenant =>
-    [...depositsByDate(data.ledger, { lease: invoice.lease, billedTenant }, invoice.id)]
-      .reduce((sum, [date, cents]) => sum + (date <= today ? cents : 0), 0) > 0);
+    deposits.filter(entry => entry.date <= today && (entry.depositInvoiceId || entry.invoiceId) === invoice.id &&
+      sameDepositAccount(entry, { lease: invoice.lease, billedTenant }))
+      .reduce((sum, entry) => sum + (entry.type === "Deposit received" ? depositCents(entry) : -depositCents(entry)), 0) > 0);
   return (invoice.voidedOn ? "" : '<button type="button" class="secondary" data-record-key="ledger" data-edit="' + id + '">Edit</button>') +
     (outstanding ? '<button type="button" class="secondary" data-add="ledger" data-entry="Payment" data-invoice-id="' + id + '">Add payment</button>' : "") +
     (canApply ? '<button type="button" class="secondary" data-invoice-action="apply" data-invoice-id="' + id + '">Apply deposit</button>' : "") +
@@ -1211,19 +1237,13 @@ function filterFinancials() {
   const [from, to] = selectedTransactionDates("ledger");
   const totals = new Map();
   const entries = [];
-  const settlements = new Map();
-  for (const entry of data.ledger) {
-    if (!entry.invoiceId) continue;
-    if (!settlements.has(entry.invoiceId)) settlements.set(entry.invoiceId, []);
-    settlements.get(entry.invoiceId).push(entry);
-  }
   const heldEntries = new Map(depositActivity(data.ledger).map(entry => [entry.id, entry]));
   for (const original of data.ledger) {
     const entry = heldEntries.get(original.id) ?? original;
     const date = entry.date;
     const building = ledgerProperty(entry);
     if ((!scope && !matchesFinancialProperty(building)) || (property && building?.id !== property) || (from && date < from) || (to && date > to)) continue;
-    const balance = entry.invoice ? invoiceBalance(entry, settlements.get(entry.id) ?? []) : null;
+    const balance = entry.invoice ? invoiceBalance(entry) : null;
     const currency = building?.currency;
     if (currency) {
       if (!totals.has(currency)) totals.set(currency, { income: 0, expenses: 0, net: 0, remaining: 0, overdue: 0 });
