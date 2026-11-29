@@ -327,7 +327,8 @@ function propertyWorkspace(property, section) {
 }
 
 function portfolio() {
-  return heading("Properties", "Manage your properties and see how each one is performing.", '<button data-add="properties">Add property</button>') +
+  return heading("Properties", "Manage your properties and see how each one is performing.",
+    '<button type="button" data-add="properties">Add property</button>', true) +
     '<div class="portfolio-filters compact-filters"><label>Search properties<input type="search" id="property-search" placeholder="Name, address, or building type"></label>' +
     '<label>Rental model<select id="property-model"><option value="">All rental models</option>' +
     rentalModels.map(model => '<option>' + escape(model) + '</option>').join("") + '</select></label>' +
@@ -477,9 +478,9 @@ function actionMenu(label, actions) {
     '" aria-label="' + escape(label) + '">⋯</button><div class="action-popover" id="' + id + '" popover>' + actions + '</div>';
 }
 
-function heading(title, summary, actions = "") {
+function heading(title, summary, actions = "", showDirectly = false) {
   return '<div class="heading"><div><h1>' + escape(title) + '</h1><p>' + escape(summary) + '</p></div>' +
-    (actions && !actions.startsWith("<a ") ? actionMenu("Actions for " + title, actions) : actions) + '</div>';
+    (actions && !showDirectly && !actions.startsWith("<a ") ? actionMenu("Actions for " + title, actions) : actions) + '</div>';
 }
 
 function unitWeightedOccupancy(spaces, isOccupied) {
