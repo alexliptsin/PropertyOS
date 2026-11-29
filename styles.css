@@ -193,3 +193,16 @@ label.setup-choice { display: flex; align-items: flex-start; gap: 8px; padding: 
 @media (max-width: 630px) {
   input:not([type="checkbox"]):not([type="radio"]), select, textarea { font-size: max(1rem, 16px); }
 }
+
+.financials-page .heading h1 { font-size: clamp(1.375rem, 1.8vw, 1.7rem); }
+.financials-page .heading { margin-bottom: 16px; }
+.financials-page .property-tabs a, .financials-page [data-ledger-status] { font-size: .8125rem; }
+.financials-filters { gap: 8px 10px; }
+.financials-filters label:first-child { flex: 2 1 11rem; max-width: none; }
+.financials-filters label { flex: 1 1 6.25rem; min-width: 0; font-size: .8125rem; }
+.financials-filters :is(input, select) { width: 100%; min-width: 0; }
+.financials-summary, .financials-page .lease-count { font-size: .8125rem; }
+.financials-page .ledger-metrics { gap: 10px; margin: 12px 0 16px; }
+.financials-page .ledger-metrics .card { padding: 14px; border-radius: 10px; }
+.financials-page .ledger-metrics .metric > span { font-size: .8125rem; color: #415751; }
+.financials-page .ledger-metrics .metric strong { font-size: clamp(.9375rem, 1.25vw, 1.125rem); line-height: 1.4; letter-spacing: 0; }

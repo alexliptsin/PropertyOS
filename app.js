@@ -993,7 +993,7 @@ function transactionDateRange(preset) {
 function financialsPage() {
   const scope = propertyScope();
   const ledgerUrl = scope ? propertyLink("ledger", scope.id) : "#ledger";
-  return heading(scope ? "Rent ledger" : "Financials", "",
+  return '<div class="financials-page">' + heading(scope ? "Rent ledger" : "Financials", "",
     '<div class="billing-actions"><button class="secondary" data-add="ledger">Add ledger entry</button><button class="secondary" data-add="ledger" data-entry="Refund">Record refund</button>' +
     '<button data-add="ledger" data-entry="Invoice">Create invoice</button><button data-add="ledger" data-entry="Expense">Record expense</button></div>') +
     '<nav class="property-tabs" aria-label="Financial views"><a href="' + escape(ledgerUrl) + '"' +
@@ -1002,12 +1002,13 @@ function financialsPage() {
     '<div class="transaction-statuses" role="group" aria-label="Invoice status">' +
     ["All", "Open", "Partially paid", "Overdue", "Paid", "Partially refunded", "Refunded", "Void"].map(status =>
       '<button type="button" class="secondary" data-ledger-status="' + status + '" aria-pressed="' + (status === "All") + '">' + status + '</button>').join("") + '</div>' +
-    '<div class="portfolio-filters"><label>Search transactions<input type="search" id="ledger-search" placeholder="Tenant, rental space, category, or reference"></label>' +
+    '<div class="portfolio-filters financials-filters"><label>Search transactions<input type="search" id="ledger-search" placeholder="Tenant, space, category, or reference"></label>' +
+    (scope ? "" : countryFilter() + currencyFilter()) +
     transactionTypeField("ledger") +
     transactionDateFields("ledger") +
     (scope ? "" : '<label>Property<select id="ledger-property"><option value="">All properties</option>' +
       data.properties.map(property => '<option value="' + escape(property.id) + '">' + escape(property.name) + '</option>').join("") + '</select></label>') +
-    '</div><p class="muted">Summary for the selected date range, location, property, and currency.</p><div class="metrics lease-metrics ledger-metrics" id="ledger-totals"></div><p class="muted lease-count" id="ledger-count" role="status"></p><div id="ledger-results"></div>';
+    '</div><p class="muted financials-summary">Summary for the selected date range, location, property, and currency.</p><div class="metrics lease-metrics ledger-metrics" id="ledger-totals"></div><p class="muted lease-count" id="ledger-count" role="status"></p><div id="ledger-results"></div></div>';
 }
 
 const newestTransactions = entries => [...entries].sort((a, b) => b.date.localeCompare(a.date));
@@ -1733,10 +1734,10 @@ function render() {
     key === "compliance" ? compliance() : key === "reports" ? reportsPage() : records(key);
   view.innerHTML = scope ? propertyWorkspace(scope, key) + '<section class="property-section">' +
     page.replace("<h1>", "<h2>").replace("</h1>", "</h2>") + '</section>' : page;
-  if (!scope && !visibleDetail && ["overview", "spaces", "tenants", "leases", "ledger", "schedules", "reports", "maintenance"].includes(key) &&
+  if (!scope && !visibleDetail && ["overview", "spaces", "tenants", "leases", "schedules", "reports", "maintenance"].includes(key) &&
     !(key === "tenants" && !view.querySelector("#tenant-search"))) {
     view.querySelector(".heading")?.insertAdjacentHTML("afterend", '<div class="portfolio-filters">' + countryFilter() +
-      (["overview", "leases", "ledger", "schedules", "reports"].includes(key) ? currencyFilter() : "") + '</div>');
+      (["overview", "leases", "schedules", "reports"].includes(key) ? currencyFilter() : "") + '</div>');
   }
   for (const table of view.querySelectorAll("[data-paginated-table]")) {
     const { entries, renderRows } = pendingTables[Number(table.dataset.paginatedTable)];
