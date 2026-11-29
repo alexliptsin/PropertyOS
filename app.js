@@ -610,7 +610,7 @@ function leasesPage() {
     (linkedLease ? '<p class="scope-link"><a href="#leases">View all leases</a></p>' : "") +
     (linkedLease ? "" : '<div class="metrics lease-metrics" id="lease-totals"></div>' +
     '<div class="portfolio-filters compact-filters"><label>Search leases<input type="search" id="lease-search" placeholder="Tenant, property, unit, or room"></label>' +
-    (scope ? "" : countryFilter() + currencyFilter()) +
+    (scope ? "" : countryFilter()) +
     '<label>Lease status<select id="lease-filter"><option value="">All statuses</option><option>Active</option><option>Scheduled</option><option>Ended</option></select></label>' +
     (scope ? "" : '<label>Property<select id="lease-property"><option value="">All properties</option>' +
       properties.map(property => '<option value="' + escape(property.id) + '">' + escape(property.name) + '</option>').join("") + '</select></label>') +
@@ -725,7 +725,7 @@ function filterLeases() {
   const scopedLeases = data.leases.filter(lease => {
     if (linkedLease && linkedLease.id !== lease.id) return false;
     const building = propertyFor(lease.space);
-    return (scope || linkedLease || matchesFinancialProperty(building)) && (!property || building?.id === property);
+    return (scope || linkedLease || matchesCountry(building)) && (!property || building?.id === property);
   });
   const totals = view.querySelector("#lease-totals");
   if (totals) {
