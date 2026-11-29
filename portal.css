@@ -68,3 +68,4 @@
 }
 .portal-filtered-dashboard { display: grid; gap: 1rem; min-width: 0; }
 .portal-income-plot.portal-income-single span { left: 31%; width: 38%; }
+.portal-income-detail > :is(strong, span) { display: block; }

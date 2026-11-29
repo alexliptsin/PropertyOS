@@ -69,9 +69,9 @@ function section(title, lines) {
   return card;
 }
 
-function monthlyIncome(properties, workspaces, asOf) {
+function monthlyPerformance(properties, workspaces, asOf) {
   const totals = new Map([...new Set(properties.map(property => property.currency))].sort()
-    .map(currency => [currency, Array(12).fill(0)]));
+    .map(currency => [currency, Array.from({ length: 12 }, () => ({ income: 0, expenses: 0 }))]));
   for (const workspace of workspaces) {
     const currencyByProperty = new Map(workspace.properties.map(property => [property.id, property.currency]));
     const currencyBySpace = new Map(workspace.spaces.map(space => [space.id, currencyByProperty.get(space.property)]));
@@ -79,13 +79,16 @@ function monthlyIncome(properties, workspaces, asOf) {
     const depositInvoices = new Set(workspace.ledger.filter(entry => entry.invoice &&
       (entry.category || entry.note?.trim())?.toLowerCase() === "deposit").map(entry => entry.id));
     for (const entry of workspace.ledger) {
-      if (!["Payment", "Refund", "Deposit applied"].includes(entry.type) || entry.voidedOn ||
+      if (!["Payment", "Refund", "Deposit applied", "Expense"].includes(entry.type) || entry.voidedOn ||
         !entry.date?.startsWith(asOf.slice(0, 4) + "-") || entry.date > asOf ||
         depositInvoices.has(entry.invoiceId)) continue;
-      const months = totals.get(currencyByLease.get(entry.lease));
+      const currency = entry.type === "Expense" ? currencyByProperty.get(entry.property) : currencyByLease.get(entry.lease);
+      const months = totals.get(currency);
       const month = Number(entry.date.slice(5, 7)) - 1;
       if (!months || month < 0 || month > 11 || !Number.isFinite(Number(entry.amount))) continue;
-      months[month] += Math.round(Number(entry.amount) * 100) * (entry.type === "Refund" ? -1 : 1);
+      const cents = Math.round(Number(entry.amount) * 100);
+      if (entry.type === "Expense") months[month].expenses += cents;
+      else months[month].income += entry.type === "Refund" ? -cents : cents;
     }
   }
   return totals;
@@ -133,20 +136,21 @@ function managerDashboard(properties, spaces, leases, workspaces, composite, mon
     section.append(element("p", "Income records could not be loaded. Sign in again to retry."));
     return [overview, section];
   }
-  const totals = monthlyIncome(properties, workspaces, asOf);
+  const totals = monthlyPerformance(properties, workspaces, asOf);
   if (!totals.size) {
     section.append(element("p", "Add a property to track monthly income."));
     return [overview, section];
   }
   const year = Number(asOf.slice(0, 4));
   const monthFormat = new Intl.DateTimeFormat("en-CA", { month: "short", timeZone: "UTC" });
-  section.append(element("p", year + " · Income after refunds, excluding deposits held. Amounts are in their original currencies.", "portal-summary-note"));
-  const series = (selectedCurrency ? [selectedCurrency] : ["CAD", "USD"]).map(currency => ({
-    currency, months: totals.get(currency) ?? Array(12).fill(0)
-  }));
+  section.append(element("p", year + " · Income less expenses, after refunds and excluding deposits held. Amounts are in their original currencies.", "portal-summary-note"));
+  const series = (selectedCurrency ? [selectedCurrency] : ["CAD", "USD"]).map(currency => {
+    const breakdown = totals.get(currency) ?? Array.from({ length: 12 }, () => ({ income: 0, expenses: 0 }));
+    return { currency, breakdown, months: breakdown.map(({ income, expenses }) => income - expenses) };
+  });
   const legend = element("ul", undefined, "portal-income-legend");
   for (const { currency, months } of series) {
-    const item = element("li", money(months.reduce((sum, amount) => sum + amount, 0), currency) + " year to date");
+    const item = element("li", money(months.reduce((sum, amount) => sum + amount, 0), currency) + " net year to date");
     item.dataset.currency = currency;
     legend.append(item);
   }
@@ -154,7 +158,7 @@ function managerDashboard(properties, spaces, leases, workspaces, composite, mon
   const scroll = element("div", undefined, "portal-table-scroll");
   scroll.tabIndex = 0;
   scroll.setAttribute("role", "region");
-  scroll.setAttribute("aria-label", "CAD and USD monthly income");
+  scroll.setAttribute("aria-label", "Monthly income less expenses");
   const chart = element("ol", undefined, "portal-income-chart");
   const amounts = series.flatMap(({ months }) => months);
   const minimum = Math.min(0, ...amounts);
@@ -183,9 +187,13 @@ function managerDashboard(properties, spaces, leases, workspaces, composite, mon
     plot.style.setProperty("--zero", zero + "%");
     plot.style.setProperty("--grid-step", (100 * step / span) + "%");
     const name = monthFormat.format(Date.UTC(year, month, 1));
-    const values = series.map(({ currency, months }) => money(months[month], currency)).join(" · ");
     const label = element("span", name);
-    const detail = element("small", values, "portal-income-detail");
+    const detail = element("small", undefined, "portal-income-detail");
+    for (const { currency, months, breakdown } of series) {
+      const { income, expenses } = breakdown[month];
+      detail.append(element("strong", money(months[month], currency) + " net"),
+        element("span", money(income, currency) + " income · " + money(expenses, currency) + " expenses"));
+    }
     column.tabIndex = 0;
     column.append(plot, label, detail);
     for (const { currency, months } of series) {
