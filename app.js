@@ -803,12 +803,11 @@ function tenantsPage() {
   const tenant = find("tenants", routeParams().get("tenant"));
   const scope = propertyScope();
   if (tenant) {
-    const leases = tenantLeases(tenant, scope).filter(lease => scope || matchesCurrency(propertyFor(lease.space)));
+    const leases = tenantLeases(tenant, scope);
     const contact = views.tenants.fields.filter(field => field.key !== "name" && tenant[field.key]);
     return '<p class="scope-link">' + recordAnchor(scope ? propertyLink("tenants", scope.id) : "#tenants", "Back to tenants") + '</p>' +
       heading(tenant.name, "Tenant profile", '<div class="billing-actions"><button class="secondary" data-edit="' +
         escape(tenant.id) + '">Edit tenant</button><button data-add="leases">Add lease</button></div>') +
-      (scope ? "" : '<div class="portfolio-filters">' + currencyFilter() + '</div>') +
       '<div class="grid"><section class="card"><h2>Contact details</h2><dl class="tenant-contact">' +
       contact.map(field => '<div><dt>' + escape(field.label) + '</dt><dd>' + escape(tenant[field.key]) + '</dd></div>').join("") +
       '</dl></section><section class="card"><h2>Lease history</h2>' +
@@ -996,7 +995,7 @@ function selectedTransactionDates(prefix) {
 
 function filterTenantHistory() {
   const tenant = find("tenants", routeParams().get("tenant"));
-  const { transactions } = tenantBillingEntries(tenant, tenantLeases(tenant, propertyScope()).filter(lease => propertyScope() || matchesCurrency(propertyFor(lease.space))));
+  const { transactions } = tenantBillingEntries(tenant, tenantLeases(tenant, propertyScope()));
   const [from, to] = selectedTransactionDates("tenant-history");
   const type = view.querySelector("#tenant-history-type").value;
   const invalid = from && to && from > to;
