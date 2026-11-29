@@ -68,7 +68,29 @@ function section(title, lines) {
   return card;
 }
 
-function managerDashboard(properties, spaces, leases, invoices, composite, money, asOf) {
+function monthlyIncome(properties, workspaces, asOf) {
+  const totals = new Map([...new Set(properties.map(property => property.currency))].sort()
+    .map(currency => [currency, Array(12).fill(0)]));
+  for (const workspace of workspaces) {
+    const currencyByProperty = new Map(workspace.properties.map(property => [property.id, property.currency]));
+    const currencyBySpace = new Map(workspace.spaces.map(space => [space.id, currencyByProperty.get(space.property)]));
+    const currencyByLease = new Map(workspace.leases.map(lease => [lease.id, currencyBySpace.get(lease.space)]));
+    const depositInvoices = new Set(workspace.ledger.filter(entry => entry.invoice &&
+      (entry.category || entry.note?.trim())?.toLowerCase() === "deposit").map(entry => entry.id));
+    for (const entry of workspace.ledger) {
+      if (!["Payment", "Refund", "Deposit applied"].includes(entry.type) || entry.voidedOn ||
+        !entry.date?.startsWith(asOf.slice(0, 4) + "-") || entry.date > asOf ||
+        depositInvoices.has(entry.invoiceId)) continue;
+      const months = totals.get(currencyByLease.get(entry.lease));
+      const month = Number(entry.date.slice(5, 7)) - 1;
+      if (!months || month < 0 || month > 11 || !Number.isFinite(Number(entry.amount))) continue;
+      months[month] += Math.round(Number(entry.amount) * 100) * (entry.type === "Refund" ? -1 : 1);
+    }
+  }
+  return totals;
+}
+
+function managerDashboard(properties, spaces, leases, workspaces, composite, money, asOf) {
   const element = (tag, value, className) => {
     const node = document.createElement(tag);
     if (value !== undefined) node.textContent = value;
@@ -77,10 +99,7 @@ function managerDashboard(properties, spaces, leases, invoices, composite, money
   };
   const number = new Intl.NumberFormat("en-CA");
   const percent = (occupied, total) => total ? Math.round(100 * occupied / total) + "%" : "—";
-  const performance = new Map(properties.map(property =>
-    [composite(property), { property, spaces: 0, occupied: 0, billed: 0, outstanding: 0, unknown: false }]));
-  const spaceIndex = new Map(spaces.map(space => [composite(space), space]));
-  const leaseIndex = new Map(leases.map(lease => [composite(lease), lease]));
+  const managedProperties = new Set(properties.map(property => composite(property)));
   const occupied = new Set(leases.filter(lease => {
     const end = lease.confirmed_end_date || lease.fixed_end_date;
     return lease.start_date <= asOf && (!end || end >= asOf);
@@ -88,27 +107,10 @@ function managerDashboard(properties, spaces, leases, invoices, composite, money
   let totalSpaces = 0;
   let totalOccupied = 0;
   for (const space of spaces) {
-    const row = performance.get(composite(space, space.property_id));
-    if (!row) continue;
-    row.spaces++;
+    if (!managedProperties.has(composite(space, space.property_id))) continue;
     totalSpaces++;
     if (occupied.has(composite(space))) {
-      row.occupied++;
       totalOccupied++;
-    }
-  }
-  for (const invoice of invoices) {
-    if (invoice.voided_on || invoice.due_date > asOf) continue;
-    const lease = leaseIndex.get(composite(invoice, invoice.lease_id));
-    const space = lease && spaceIndex.get(composite(lease, lease.space_id));
-    const row = space && performance.get(composite(space, space.property_id));
-    if (!row) continue;
-    row.billed += Number(invoice.amount_cents);
-    if (invoice.remaining_cents == null) row.unknown = true;
-    else {
-      const paid = (invoice.settlement_events || []).reduce((total, event) =>
-        event.date && event.date <= asOf && !event.refund ? total + Number(event.cents) : total, 0);
-      row.outstanding += Math.max(0, Number(invoice.amount_cents) - paid);
     }
   }
   const overview = element("section", undefined, "portal-summary");
@@ -126,72 +128,68 @@ function managerDashboard(properties, spaces, leases, invoices, composite, money
   overview.append(cards);
   const section = element("section", undefined, "portal-summary");
   section.append(element("h2", "Portfolio performance"));
-  if (!properties.length) {
-    section.append(element("p", "Add a property in the manager workspace to see its performance."));
+  if (!workspaces) {
+    section.append(element("p", "Income records could not be loaded. Sign in again to retry."));
     return [overview, section];
   }
-  section.append(element("p", "Invoices due through today, including deposits.", "portal-summary-note"));
-  const scroll = element("div", undefined, "portal-table-scroll");
-  scroll.tabIndex = 0;
-  scroll.setAttribute("aria-label", "Portfolio performance table");
-  const table = element("table", undefined, "portal-performance");
-  const heading = table.createTHead().insertRow();
-  for (const label of ["Property", "Spaces", "Occupied", "Vacant", "Occupancy", "Invoiced", "Outstanding"]) {
-    const cell = element("th", label);
-    cell.scope = "col";
-    heading.append(cell);
+  const totals = monthlyIncome(properties, workspaces, asOf);
+  if (!totals.size) {
+    section.append(element("p", "Add a property to track monthly income."));
+    return [overview, section];
   }
-  const body = table.createTBody();
-  const sorted = [...performance.values()].sort((a, b) => a.property.name.localeCompare(b.property.name, undefined, { numeric: true }));
-  const pager = element("nav", undefined, "portal-pager");
-  pager.setAttribute("aria-label", "Portfolio performance pages");
-  const previous = element("button", "Previous", "secondary");
-  const next = element("button", "Next", "secondary");
-  previous.type = next.type = "button";
-  const pageLabel = element("span");
-  pageLabel.setAttribute("aria-live", "polite");
-  pager.append(previous, pageLabel, next);
-  const pageSize = 10;
-  let page = 0;
-  function renderPage() {
-    const start = page * pageSize;
-    body.replaceChildren();
-    for (const row of sorted.slice(start, start + pageSize)) {
-      const line = body.insertRow();
-      const title = element("th", row.property.name);
-      title.scope = "row";
-      line.append(title);
-      const currency = row.property.currency;
-      for (const value of [number.format(row.spaces), number.format(row.occupied), number.format(row.spaces - row.occupied),
-        percent(row.occupied, row.spaces), money(row.billed, currency), row.unknown ? "—" : money(row.outstanding, currency)]) {
-        line.insertCell().textContent = value;
-      }
-    }
-    pageLabel.textContent = (start + 1) + "–" + Math.min(start + pageSize, sorted.length) + " of " + sorted.length;
-    previous.disabled = page === 0;
-    next.disabled = start + pageSize >= sorted.length;
+  const year = Number(asOf.slice(0, 4));
+  const monthFormat = new Intl.DateTimeFormat("en-CA", { month: "short", timeZone: "UTC" });
+  section.append(element("p", year + " · Income after refunds, excluding deposits held.", "portal-summary-note"));
+  for (const [currency, months] of totals) {
+    const heading = element("h3", money(months.reduce((sum, amount) => sum + amount, 0), currency) + " year to date");
+    section.append(heading);
+    const scroll = element("div", undefined, "portal-table-scroll");
+    scroll.tabIndex = 0;
+    scroll.setAttribute("role", "region");
+    scroll.setAttribute("aria-label", currency + " monthly income");
+    const chart = element("ol", undefined, "portal-income-chart");
+    const currencyFormat = new Intl.NumberFormat("en-CA", { style: "currency", currency });
+    const low = Math.min(0, ...months);
+    const high = Math.max(0, ...months);
+    const span = high - low || 1;
+    const zero = -100 * low / span;
+    months.forEach((amount, month) => {
+      const column = element("li");
+      const plot = element("div", undefined, "portal-income-plot");
+      plot.setAttribute("aria-hidden", "true");
+      plot.style.setProperty("--zero", zero + "%");
+      const bar = element("span", undefined, amount < 0 ? "portal-income-negative" : "");
+      bar.style.bottom = (zero + Math.min(0, 100 * amount / span)) + "%";
+      bar.style.height = Math.abs(100 * amount / span) + "%";
+      plot.append(bar);
+      const name = monthFormat.format(Date.UTC(year, month, 1));
+      const value = currencyFormat.format(amount / 100);
+      column.append(plot, element("span", name), element("strong", value));
+      chart.append(column);
+    });
+    scroll.append(chart);
+    section.append(scroll);
   }
-  previous.addEventListener("click", () => { page--; renderPage(); });
-  next.addEventListener("click", () => { page++; renderPage(); });
-  renderPage();
-  scroll.append(table);
-  section.append(scroll);
-  if (sorted.length > pageSize) section.append(pager);
   return [overview, section];
 }
 
 async function showWorkspace() {
-  const [properties, spaces, leases, invoices, tenants] = await Promise.all([
-    rows("properties", "portfolio_id,id,name,address,currency"),
-    rows("spaces", "portfolio_id,id,property_id,name,kind"),
-    rows("leases", "portfolio_id,id,space_id,start_date,fixed_end_date,confirmed_end_date,rent_cents,billing_frequency"),
-    invoiceRows(),
-    rows("tenants", "portfolio_id,id")
-  ]);
-  const portfolioResponse = await request("/rest/v1/portfolios?select=id&order=id&limit=1");
+  const portfolioResponse = await request("/rest/v1/portfolios?select=id&order=id");
   if (!portfolioResponse.ok) throw new Error("Workspace access could not be checked.");
   const portfolios = await portfolioResponse.json();
   const manager = portfolios.length > 0;
+  const [properties, spaces, leases, invoices, tenants, workspaces] = await Promise.all([
+    rows("properties", "portfolio_id,id,name,address,currency"),
+    rows("spaces", "portfolio_id,id,property_id,name,kind"),
+    rows("leases", "portfolio_id,id,space_id,start_date,fixed_end_date,confirmed_end_date,rent_cents,billing_frequency"),
+    manager ? [] : invoiceRows(),
+    manager ? [] : rows("tenants", "portfolio_id,id"),
+    manager ? Promise.all(portfolios.map(async portfolio => {
+      const response = await post("/rest/v1/rpc/load_manager_workspace", { target: portfolio.id });
+      if (!response.ok) throw new Error("Income records could not be loaded.");
+      return (await response.json()).workspace;
+    })).catch(() => null) : null
+  ]);
   const needsPortfolio = !manager && tenants.length === 0;
   const composite = (row, id = row.id) => row.portfolio_id + ":" + id;
   const propertyIndex = new Map(properties.map(property => [composite(property), property]));
@@ -212,7 +210,7 @@ async function showWorkspace() {
       refunded > 0 && "Refunded " + money(refunded, invoice.currency)].filter(Boolean).join(" · ");
   }
   const label = { monthly: "Monthly", weekly: "Weekly", every_two_weeks: "Every two weeks" };
-  if (manager) records.replaceChildren(...managerDashboard(properties, spaces, leases, invoices, composite, money, asOf));
+  if (manager) records.replaceChildren(...managerDashboard(properties, spaces, leases, workspaces, composite, money, asOf));
   else records.replaceChildren(
     section("My rental", spaces.map(space => {
       const property = propertyIndex.get(composite(space, space.property_id));

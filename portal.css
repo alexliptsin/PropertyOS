@@ -36,8 +36,10 @@
 .portal-metric strong { font-size: 2rem; line-height: 1.15; font-variant-numeric: tabular-nums; }
 .portal-metric small { color: #41584e; }
 .portal-table-scroll { overflow-x: auto; }
-.portal-performance { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
-.portal-performance th, .portal-performance td { padding: .75rem .6rem; border-bottom: 1px solid #dce6e0; text-align: right; white-space: nowrap; }
-.portal-performance th:first-child { text-align: left; }
-.portal-performance thead { background: #eef6f0; color: #183c32; }
-.portal-pager { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: .65rem; margin-top: 1rem; }
+.portal-income-chart { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); min-width: 43rem; margin: 0 0 .75rem; padding: 0; list-style: none; }
+.portal-income-chart li { display: grid; gap: .35rem; text-align: center; font-size: .8rem; }
+.portal-income-chart strong { font-size: .75rem; font-variant-numeric: tabular-nums; }
+.portal-income-plot { position: relative; height: 12rem; background: repeating-linear-gradient(to top, #dce6e0 0 1px, transparent 1px 25%); }
+.portal-income-plot::after { content: ""; position: absolute; inset-inline: 0; bottom: var(--zero); border-top: 1px solid #75998a; }
+.portal-income-plot span { position: absolute; inset-inline: 20%; background: #236b54; border-radius: .25rem .25rem 0 0; }
+.portal-income-plot .portal-income-negative { background: #ad5341; border-radius: 0 0 .25rem .25rem; }

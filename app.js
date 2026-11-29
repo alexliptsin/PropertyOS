@@ -902,7 +902,8 @@ function matchesTransactionType(entry, type) {
 
 function transactionDateFields(prefix) {
   return '<label>Date range<select id="' + prefix + '-date-range" data-transaction-date="' + prefix + '">' +
-    transactionDatePresets.map(label => '<option>' + label + '</option>').join("") + '</select></label>' +
+    transactionDatePresets.map(label => '<option' +
+      (prefix === "ledger" && label === "Current month" ? ' selected' : '') + '>' + label + '</option>').join("") + '</select></label>' +
     '<label hidden>From date<input type="date" id="' + prefix + '-from" data-transaction-date="' + prefix + '"></label>' +
     '<label hidden>To date<input type="date" id="' + prefix + '-to" data-transaction-date="' + prefix + '"></label>';
 }
