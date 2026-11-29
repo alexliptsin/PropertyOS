@@ -291,7 +291,8 @@ function propertyCard(property) {
     }, 0);
   const occupancy = unitWeightedOccupancy(rentable, isOccupied);
   const address = [property.address, property.location, property.jurisdiction, property.postal].filter(Boolean).join(", ");
-  return '<article class="card property-card" data-vacant="' + (rentable.length - occupied) + '" data-balance="' + balance +
+  const country = /^(CA|US)(?:-|$)/i.exec(property.jurisdiction?.trim() ?? "")?.[1].toUpperCase() ?? "";
+  return '<article class="card property-card" data-vacant="' + (rentable.length - occupied) + '" data-country="' + country +
     '" data-model="' + escape(model) + '" data-search="' +
     escape([property.name, address, propertyType(property), property.buildingType, property.propertyType, model].join(" ").toLowerCase()) + '">' +
     (photoPattern.test(property.photo) ? '<img class="property-photo" src="' + escape(property.photo) + '" alt="Exterior or interior of ' + escape(property.name) + '">' : "") +
@@ -322,7 +323,7 @@ function portfolio() {
     '<label>Rental model<select id="property-model"><option value="">All rental models</option>' +
     rentalModels.map(model => '<option>' + escape(model) + '</option>').join("") + '</select></label>' +
     '<label>Occupancy<select id="property-occupancy"><option value="">Any occupancy</option><option value="vacant">Has vacancies</option></select></label>' +
-    '<label>Balance<select id="property-balance"><option value="">Any balance</option><option value="positive">Positive balance</option></select></label></div>' +
+    '<label>Location<select id="property-country"><option value="">All locations</option><option value="CA">Canada</option><option value="US">United States</option></select></label></div>' +
     '<p class="muted" id="property-count" role="status"></p><div class="portfolio-grid">' +
     data.properties.filter(property => !property.archived).map(propertyCard).join("") + '</div>' +
     archivedRecords("Archived properties", data.properties.filter(property => property.archived).map(property =>
@@ -333,11 +334,11 @@ function filterPortfolio() {
   const search = view.querySelector("#property-search").value.trim().toLowerCase();
   const model = view.querySelector("#property-model").value;
   const vacancy = view.querySelector("#property-occupancy").value;
-  const balance = view.querySelector("#property-balance").value;
+  const country = view.querySelector("#property-country").value;
   let count = 0;
   for (const card of view.querySelectorAll(".property-card")) {
     card.hidden = !card.dataset.search.includes(search) || (model && model !== card.dataset.model) ||
-      (vacancy && Number(card.dataset.vacant) <= 0) || (balance && Number(card.dataset.balance) <= 0);
+      (vacancy && Number(card.dataset.vacant) <= 0) || (country && card.dataset.country !== country);
     if (!card.hidden) count++;
   }
   view.querySelector("#property-count").textContent = count ? count + (count === 1 ? " property" : " properties") : "No matching properties.";
@@ -2497,7 +2498,7 @@ view.addEventListener("click", event => {
   if (button?.dataset.edit) openEditor(button.dataset.recordKey || route(), button.dataset.edit, button.dataset.entry);
 });
 view.addEventListener("input", event => {
-  if (event.target.matches("#property-search, #property-model, #property-occupancy, #property-balance")) filterPortfolio();
+  if (event.target.matches("#property-search, #property-model, #property-occupancy, #property-country")) filterPortfolio();
   if (event.target.matches("#lease-search, #lease-filter, #lease-property")) filterLeases();
   if (event.target.matches("#tenant-search, #tenant-property, #tenant-status")) filterTenants();
   if (event.target.matches("#payment-period, #payment-currency")) renderPaymentTrend();
