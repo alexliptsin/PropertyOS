@@ -6,6 +6,16 @@ const status = document.querySelector("#portal-status");
 const records = document.querySelector("#portal-records");
 const subtitle = document.querySelector("#portal-subtitle");
 const signOut = document.querySelector("#sign-out");
+const mode = document.querySelector("#account-mode");
+const description = document.querySelector("#auth-description");
+const portfolioForm = document.querySelector("#create-portfolio");
+const social = document.querySelector("#social-sign-in");
+const providerButtons = [...social.querySelectorAll("[data-provider]")];
+const password = form.elements.password;
+const passwordToggle = document.querySelector("#toggle-password");
+const callback = location.origin + location.pathname;
+const verifierKey = "propertyos.preview.pkce";
+let creating = false;
 let config;
 let accessToken;
 
@@ -46,15 +56,17 @@ function section(title, lines) {
 }
 
 async function showWorkspace() {
-  const [properties, spaces, leases, invoices] = await Promise.all([
+  const [properties, spaces, leases, invoices, tenants] = await Promise.all([
     rows("properties", "portfolio_id,id,name,address,currency"),
     rows("spaces", "portfolio_id,id,property_id,name,kind"),
     rows("leases", "portfolio_id,id,space_id,start_date,fixed_end_date,confirmed_end_date,rent_cents,billing_frequency"),
-    rows("invoices", "portfolio_id,id,reference,amount_cents,currency,due_date,voided_on")
+    rows("invoices", "portfolio_id,id,reference,amount_cents,currency,due_date,voided_on"),
+    rows("tenants", "portfolio_id,id")
   ]);
   const portfolioResponse = await request("/rest/v1/portfolios?select=id&limit=1");
   if (!portfolioResponse.ok) throw new Error("Workspace access could not be checked.");
   const manager = (await portfolioResponse.json()).length > 0;
+  const needsPortfolio = !manager && tenants.length === 0;
   const composite = (row, id = row.id) => row.portfolio_id + ":" + id;
   const propertyIndex = new Map(properties.map(property => [composite(property), property]));
   const spaceIndex = new Map(spaces.map(space => [composite(space), space]));
@@ -76,35 +88,97 @@ async function showWorkspace() {
       invoice.reference, "Due " + invoice.due_date, money(invoice.amount_cents, invoice.currency), invoice.voided_on && "Void"
     ].filter(Boolean).join(" · ")))
   );
-  subtitle.textContent = manager ? "Manager preview" : "Tenant portal";
+  subtitle.textContent = manager ? "Manager preview" : needsPortfolio ? "Set up your portfolio" : "Tenant portal";
+  description.hidden = mode.hidden = social.hidden = true;
+  portfolioForm.hidden = !needsPortfolio;
+  if (needsPortfolio) records.replaceChildren();
   form.hidden = true;
   signOut.hidden = false;
-  status.textContent = properties.length || leases.length || invoices.length ? "" : "No rental records have been assigned to this account.";
+  status.textContent = needsPortfolio || properties.length || leases.length || invoices.length ? "" : "No rental records have been assigned to this account.";
+}
+
+function accountMode(create) {
+  creating = create;
+  subtitle.textContent = create ? "Create your account" : "Sign in";
+  description.textContent = create ? "For landlords and property managers setting up a new portfolio." :
+    "Use the email and password for your PropertyOS account.";
+  mode.textContent = create ? "Back to sign in" : "Create account";
+  submit.textContent = create ? "Create account" : "Sign in";
+  password.autocomplete = create ? "new-password" : "current-password";
+  password.minLength = create ? 8 : 0;
+  password.value = "";
+  password.type = "password";
+  passwordToggle.textContent = "Show";
+  passwordToggle.setAttribute("aria-pressed", "false");
+}
+
+mode.addEventListener("click", () => {
+  if (config && submit.disabled) return;
+  accountMode(!creating);
+  status.textContent = config ? "" : "Sign-in is unavailable until the Preview connection loads.";
+  form.elements.email.focus();
+});
+
+passwordToggle.addEventListener("click", () => {
+  const show = password.type === "password";
+  password.type = show ? "text" : "password";
+  passwordToggle.textContent = show ? "Hide" : "Show";
+  passwordToggle.setAttribute("aria-pressed", String(show));
+});
+
+function post(path, body) {
+  return request(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+}
+
+async function connectSession(response) {
+  const session = await response.json();
+  if (!session.access_token) throw new Error("Sign-in could not be completed.");
+  accessToken = session.access_token;
+  await showWorkspace();
 }
 
 form.addEventListener("submit", async event => {
   event.preventDefault();
   if (!config || submit.disabled) return;
   submit.disabled = true;
-  status.textContent = "Signing in…";
+  status.textContent = creating ? "Creating account…" : "Signing in…";
   const fields = new FormData(form);
   try {
-    const response = await request("/auth/v1/token?grant_type=password", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email: String(fields.get("email")).trim(), password: fields.get("password") })
-    });
-    if (!response.ok) throw new Error(response.status === 429 ? "Too many attempts. Try again in a few minutes." : "Sign-in failed. Check your email and password.");
-    const session = await response.json();
-    if (!session.access_token) throw new Error("Sign-in could not be completed.");
-    accessToken = session.access_token;
-    await showWorkspace();
+    const path = creating ? "/auth/v1/signup?redirect_to=" + encodeURIComponent(callback) : "/auth/v1/token?grant_type=password";
+    const response = await post(path, { email: String(fields.get("email")).trim(), password: fields.get("password") });
+    if (!response.ok) throw new Error(response.status === 429 ? "Too many attempts. Try again in a few minutes." :
+      creating ? "Account creation failed. Check your email and password and try again." : "Sign-in failed. Check your email and password.");
+    if (creating) {
+      accountMode(false);
+      status.textContent = "Check your email for a confirmation link, then sign in.";
+    } else {
+      await connectSession(response);
+    }
   } catch (error) {
     accessToken = undefined;
     status.textContent = error.message;
   } finally {
     form.elements.password.value = "";
     submit.disabled = false;
+  }
+});
+
+portfolioForm.addEventListener("submit", async event => {
+  event.preventDefault();
+  if (!accessToken) return;
+  const button = portfolioForm.querySelector('[type="submit"]');
+  if (button.disabled) return;
+  button.disabled = true;
+  try {
+    const response = await post("/rest/v1/rpc/create_my_portfolio", { portfolio_name: portfolioForm.elements.portfolioName.value.trim() });
+    if (!response.ok) throw new Error(response.status === 404 ? "Portfolio setup is waiting for the Preview database update." :
+      "Portfolio setup was unavailable. Confirm your email and try again.");
+    portfolioForm.reset();
+    await showWorkspace();
+  } catch (error) {
+    status.textContent = error.message;
+  } finally {
+    button.disabled = false;
   }
 });
 
@@ -115,7 +189,10 @@ signOut.addEventListener("click", async () => {
   form.reset();
   form.hidden = false;
   signOut.hidden = true;
-  subtitle.textContent = "Sign in to your workspace";
+  portfolioForm.hidden = true;
+  portfolioForm.reset();
+  mode.hidden = social.hidden = description.hidden = false;
+  accountMode(false);
   status.textContent = "Signed out.";
   try {
     await request("/auth/v1/logout?scope=local", { method: "POST", headers: { Authorization: "Bearer " + token } });
@@ -124,11 +201,62 @@ signOut.addEventListener("click", async () => {
   }
 });
 
+function base64url(bytes) {
+  return btoa(String.fromCharCode(...bytes)).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
+}
+
+for (const button of providerButtons) {
+  button.addEventListener("click", async () => {
+    if (!config?.providers.includes(button.dataset.provider)) return;
+    const verifier = base64url(crypto.getRandomValues(new Uint8Array(32)));
+    try {
+      const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier));
+      sessionStorage.setItem(verifierKey, verifier);
+      const query = new URLSearchParams({
+        provider: button.dataset.provider, redirect_to: callback,
+        code_challenge: base64url(new Uint8Array(digest)), code_challenge_method: "s256"
+      });
+      location.assign(config.url + "/auth/v1/authorize?" + query);
+    } catch {
+      status.textContent = "Social sign-in could not start. Try again or use email.";
+    }
+  });
+}
+
+const incoming = new URL(location.href);
+const code = incoming.searchParams.get("code");
+const callbackError = incoming.searchParams.has("error") || new URLSearchParams(incoming.hash.slice(1)).has("error");
+const confirmation = new URLSearchParams(incoming.hash.slice(1)).get("type") === "signup";
+if (code || callbackError || incoming.hash) history.replaceState(null, "", callback);
+
 fetch("/api/portal-config", { cache: "no-store" })
   .then(async response => {
     const data = await response.json();
     if (!response.ok) throw new Error(data.error);
     config = data;
-    submit.disabled = false;
+    for (const button of providerButtons) button.disabled = !config.providers.includes(button.dataset.provider);
+    document.querySelector("#provider-status").textContent = config.providers.length < providerButtons.length ?
+      "Disabled providers are still being set up." : "";
+    try {
+      const verifier = sessionStorage.getItem(verifierKey);
+      if (code || callbackError) sessionStorage.removeItem(verifierKey);
+      if (callbackError) throw new Error("The sign-in link could not be used. Please try again.");
+      if (code) {
+        if (!verifier) throw new Error("Start social sign-in again from this tab.");
+        const result = await post("/auth/v1/token?grant_type=pkce", { auth_code: code, code_verifier: verifier });
+        if (!result.ok) throw new Error("Social sign-in expired or could not be completed. Please try again.");
+        await connectSession(result);
+      } else if (confirmation) {
+        status.textContent = "Email confirmed. Sign in to continue.";
+      }
+    } catch (error) {
+      accessToken = undefined;
+      status.textContent = error.message;
+    } finally {
+      submit.disabled = false;
+    }
   })
-  .catch(error => { status.textContent = error.message || "Sign-in is unavailable."; });
+  .catch(error => {
+    document.querySelector("#provider-status").textContent = "";
+    status.textContent = error.message || "Sign-in is unavailable.";
+  });

@@ -12,5 +12,7 @@ module.exports = function handler(request, response) {
   if (!/^https:\/\/[a-z0-9]+\.supabase\.co\/?$/.test(url || "") || !/^sb_publishable_[\w-]+$/.test(key || "")) {
     return response.status(503).json({ error: "The Preview database connection is unavailable." });
   }
-  return response.status(200).json({ url: url.replace(/\/$/, ""), key });
+  const enabled = new Set((process.env.PROPERTYOS_OAUTH_PROVIDERS || "").split(",").map(name => name.trim()));
+  const providers = ["google", "apple", "facebook"].filter(name => enabled.has(name));
+  return response.status(200).json({ url: url.replace(/\/$/, ""), key, providers });
 };

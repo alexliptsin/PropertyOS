@@ -4,21 +4,44 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
-<title>Sign in · PropertyOS</title>
+<title>PropertyOS account</title>
 <link rel="stylesheet" href="/styles.css">
+<link rel="stylesheet" href="/portal.css">
 <script src="/portal.js" defer></script>
 </head>
-<body>
-<main style="width:min(100% - 2rem, 52rem);margin:3rem auto">
-<header class="heading"><div><h1>PropertyOS</h1><p id="portal-subtitle">Sign in to your workspace</p></div>
-<button id="sign-out" type="button" class="secondary" hidden>Sign out</button></header>
-<form id="sign-in" class="card" method="post" style="padding:1.5rem;max-width:30rem">
-<label>Email<input name="email" type="email" autocomplete="username" required></label>
-<label>Password<input name="password" type="password" autocomplete="current-password" required></label>
-<button type="submit" disabled>Sign in</button>
-</form>
-<p id="portal-status" role="status"></p>
-<div id="portal-records"></div>
+<body class="portal">
+<header class="portal-header">
+  <a class="portal-brand" href="/portal.html"><span aria-hidden="true">PO</span> PropertyOS</a>
+  <button id="account-mode" type="button" class="secondary">Create account</button>
+  <button id="sign-out" type="button" class="secondary" hidden>Sign out</button>
+</header>
+<main class="portal-main">
+  <div class="portal-layout">
+    <aside class="portal-intro"><p>Property management</p><h2>Your rental workspace</h2><p>Access your portfolio or view your rental records.</p></aside>
+    <div class="portal-panel">
+      <h1 id="portal-subtitle">Sign in</h1>
+      <p id="auth-description">Use the email and password for your PropertyOS account.</p>
+      <div id="social-sign-in" aria-label="Social sign-in">
+        <button type="button" class="secondary" data-provider="google" disabled><span aria-hidden="true">G</span> Continue with Google</button>
+        <button type="button" class="secondary" data-provider="apple" disabled><span aria-hidden="true">●</span> Continue with Apple</button>
+        <button type="button" class="secondary" data-provider="facebook" disabled><span aria-hidden="true">f</span> Continue with Facebook</button>
+        <p id="provider-status">Checking social sign-in availability…</p>
+        <div class="portal-divider">Or</div>
+      </div>
+      <form id="sign-in" method="post">
+        <label>Email<input name="email" type="email" autocomplete="username" required></label>
+        <label>Password<span class="portal-password"><input name="password" type="password" autocomplete="current-password" required><button id="toggle-password" type="button" class="secondary" aria-pressed="false">Show</button></span></label>
+        <button type="submit" disabled>Sign in</button>
+      </form>
+      <form id="create-portfolio" method="post" hidden>
+        <p>Set up a portfolio for your landlord or property manager account.</p>
+        <label>Portfolio name<input name="portfolioName" maxlength="120" required></label>
+        <button type="submit">Create portfolio</button>
+      </form>
+      <p id="portal-status" role="status"></p>
+    </div>
+  </div>
+  <div id="portal-records"></div>
 </main>
 </body>
 </html>

@@ -1,0 +1,27 @@
+.portal { min-height: 100vh; background: #f4f7f4; }
+.portal [hidden] { display: none !important; }
+.portal-header { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 1rem clamp(1rem, 5vw, 4rem); background: #fff; border-bottom: 1px solid #dce6e0; }
+.portal-brand { display: inline-flex; align-items: center; gap: .65rem; color: #183c32; text-decoration: none; font-size: 1.2rem; font-weight: 750; }
+.portal-brand span { display: grid; place-items: center; width: 2.15rem; height: 2.15rem; border-radius: .6rem; background: #cce9d8; font-size: .8rem; }
+.portal-main { max-width: 66rem; margin: auto; padding: clamp(1rem, 5vw, 4rem); }
+.portal-layout { display: grid; grid-template-columns: 1fr 1.2fr; border-radius: 1.25rem; overflow: hidden; background: #fff; border: 1px solid #dce6e0; }
+.portal-intro, .portal-panel { padding: clamp(1.25rem, 4vw, 3rem); }
+.portal-intro { background: #12382f; color: #ecf7ef; }
+.portal-intro h2 { font-size: clamp(1.7rem, 3vw, 2.7rem); line-height: 1.1; margin: 1rem 0; }
+.portal-intro p { color: #d0e7dc; }
+.portal-panel h1 { font-size: clamp(1.8rem, 4vw, 2.6rem); margin: 0; }
+.portal-panel form { display: grid; gap: 1rem; margin-top: 1.5rem; }
+.portal-password { display: flex; align-items: center; gap: .5rem; }
+.portal-password input { flex: 1; min-width: 0; }
+#portal-status { margin-bottom: 0; }
+#portal-records { display: grid; gap: 1rem; margin-top: 1rem; }
+@media (max-width: 630px) { .portal-layout { grid-template-columns: 1fr; } }
+
+#social-sign-in { display: grid; gap: .55rem; margin-top: 1.25rem; }
+#social-sign-in button { display: grid; grid-template-columns: 1.5rem 1fr; text-align: left; align-items: center; }
+#social-sign-in button span { font-weight: 800; }
+[data-provider="google"] span { color: #2875db; }
+[data-provider="facebook"] span { color: #1b62c6; }
+#provider-status { margin: 0; font-size: .85rem; color: #41584e; }
+.portal-divider { display: flex; align-items: center; gap: .7rem; color: #41584e; }
+.portal-divider::after, .portal-divider::before { content: ""; flex: 1; border-top: 1px solid #dce6e0; }
