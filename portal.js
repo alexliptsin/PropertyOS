@@ -186,7 +186,7 @@ form.addEventListener("submit", async event => {
       creating ? "Account creation failed. Check your email and password and try again." : "Sign-in failed. Check your email and password.");
     if (creating) {
       accountMode(false);
-      status.textContent = "Check your email for a confirmation link, then sign in.";
+      status.textContent = "Already confirmed your account? Sign in with your existing password. If you are still confirming your email, check your inbox for a confirmation link.";
     } else {
       await connectSession(response);
     }
