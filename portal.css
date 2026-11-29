@@ -42,8 +42,8 @@
 .portal-income-legend li::before { content: ""; width: .75rem; height: .75rem; border-radius: .15rem; background: var(--series-color); }
 .portal-income-legend [data-currency="CAD"], .portal-income-plot [data-currency="CAD"] { --series-color: var(--cad-bar); }
 .portal-income-legend [data-currency="USD"], .portal-income-plot [data-currency="USD"] { --series-color: var(--usd-bar); }
-.portal-income-graph { --plot-height: 12rem; display: grid; grid-template-columns: 3rem minmax(0, 1fr); min-width: 36rem; padding: .75rem 0; }
-.portal-income-axis { position: relative; height: var(--plot-height); color: #41584e; font-size: .75rem; }
+.portal-income-graph { --plot-height: clamp(8rem, 30vw, 12rem); position: relative; display: grid; grid-template-columns: max-content minmax(0, 1fr); padding: .75rem 0; }
+.portal-income-axis { position: relative; width: 3rem; height: var(--plot-height); color: #41584e; font-size: .75rem; }
 .portal-income-axis span { position: absolute; right: .45rem; transform: translateY(50%); white-space: nowrap; }
 .portal-income-chart { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); margin: 0; padding: 0; list-style: none; }
 .portal-income-chart li { position: relative; display: grid; gap: .35rem; text-align: center; font-size: .8rem; }
@@ -56,3 +56,13 @@
 .portal-income-plot [data-currency="CAD"] { left: 17%; }
 .portal-income-plot [data-currency="USD"] { left: 52%; }
 .portal-income-plot .portal-income-negative { border-radius: 0 0 .25rem .25rem; }
+@media (max-width: 540px) {
+  .portal-income-axis { width: 2.3rem; font-size: .65rem; }
+  .portal-income-chart li { position: static; font-size: .65rem; min-width: 0; }
+  .portal-income-chart li > span { white-space: nowrap; }
+  .portal-income-chart li .portal-income-detail,
+  .portal-income-chart li:nth-child(n+7) .portal-income-detail { inset-inline: 0; width: fit-content; max-width: 100%; margin-inline: auto; white-space: normal; }
+}
+@media (max-width: 390px) {
+  .portal-income-chart li > span { writing-mode: vertical-rl; justify-self: center; }
+}
