@@ -978,7 +978,7 @@ function financialsPage() {
     transactionDateFields("ledger") +
     (scope ? "" : '<label>Property<select id="ledger-property"><option value="">All properties</option>' +
       data.properties.map(property => '<option value="' + escape(property.id) + '">' + escape(property.name) + '</option>').join("") + '</select></label>') +
-    '</div><div class="metrics lease-metrics ledger-metrics" id="ledger-totals"></div><p class="muted lease-count" id="ledger-count" role="status"></p><div id="ledger-results"></div>';
+    '</div><p class="muted">Summary for the selected date range and property.</p><div class="metrics lease-metrics ledger-metrics" id="ledger-totals"></div><p class="muted lease-count" id="ledger-count" role="status"></p><div id="ledger-results"></div>';
 }
 
 const newestTransactions = entries => [...entries].sort((a, b) => b.date.localeCompare(a.date));
@@ -1183,10 +1183,25 @@ function filterFinancials() {
   const heldEntries = new Map(depositActivity(data.ledger).map(entry => [entry.id, entry]));
   for (const original of data.ledger) {
     const entry = heldEntries.get(original.id) ?? original;
-    if (type && !matchesTransactionType(entry, type)) continue;
     const date = entry.date;
     const building = ledgerProperty(entry);
     if ((property && building?.id !== property) || (from && date < from) || (to && date > to)) continue;
+    const balance = entry.invoice ? invoiceBalance(entry, settlements.get(entry.id) ?? []) : null;
+    const currency = building?.currency;
+    if (currency) {
+      if (!totals.has(currency)) totals.set(currency, { income: 0, expenses: 0, net: 0, remaining: 0, overdue: 0 });
+      const amounts = totals.get(currency);
+      if (date <= today) {
+        amounts.income += cashIncomeCents(entry);
+        if (entry.type === "Expense") amounts.expenses += ledgerCents(entry);
+        amounts.net = amounts.income - amounts.expenses;
+      }
+      if (balance) {
+        amounts.remaining += balance.remaining;
+        if (balance.overdue) amounts.overdue += balance.remaining;
+      }
+    }
+    if (type && !matchesTransactionType(entry, type)) continue;
     if (search) {
       const category = entry.invoice ? invoiceCategoryLabel(entry) :
         entry.invoiceId ? invoiceCategoryLabel(find("ledger", entry.invoiceId) ?? {}) : isDeposit(entry) ? "Deposit" : "";
@@ -1194,25 +1209,12 @@ function filterFinancials() {
         find("ledger", entry.depositInvoiceId)?.reference, find("ledger", entry.invoiceId)?.reference].join(" ").toLowerCase();
       if (!searchable.includes(search)) continue;
     }
-    const balance = entry.invoice ? invoiceBalance(entry, settlements.get(entry.id) ?? []) : null;
     if (status !== "All") {
       if (!entry.invoice) continue;
       if (status === "Overdue" ? !balance.overdue : balance.status !== status) continue;
     }
     if (matchesTransactionType(entry, type)) entries.push(entry);
-    const currency = building?.currency;
-    if (!currency) continue;
-    if (!totals.has(currency)) totals.set(currency, { income: 0, expenses: 0, net: 0, remaining: 0, overdue: 0 });
-    const amounts = totals.get(currency);
-    if (date <= today) {
-      amounts.income += cashIncomeCents(entry);
-      if (entry.type === "Expense") amounts.expenses += ledgerCents(entry);
-      amounts.net = amounts.income - amounts.expenses;
-    }
-    if (balance) {
-      amounts.remaining += balance.remaining;
-      if (balance.overdue) amounts.overdue += balance.remaining;
-    }
+
   }
   const metrics = [["Outstanding", "remaining"], ["Overdue", "overdue"], ["Income after refunds", "income"],
     ["Expenses", "expenses"], ["Income less expenses", "net"]];
