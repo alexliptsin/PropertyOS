@@ -170,3 +170,17 @@ label.setup-choice { display: flex; align-items: flex-start; gap: 8px; padding: 
 
 .dashboard-button { display: inline-flex; align-items: center; padding: 9px 14px; border: 1px solid transparent; border-radius: 8px; background: var(--green); color: white; font-weight: 650; text-decoration: none; }
 .dashboard-button:hover { background: #21463d; }
+
+.portfolio-overview .heading { align-items: center; margin-bottom: 18px; }
+.portfolio-overview h1 { font-size: clamp(1.5rem, 2.5vw, 2.1rem); letter-spacing: -.035em; line-height: 1.14; }
+.portfolio-overview .heading p { margin-top: 6px; font-size: .9rem; }
+.portfolio-overview .dashboard-button { font-size: .875rem; }
+.portfolio-overview .metrics { gap: 12px; margin: 0 0 16px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); }
+.portfolio-overview .card { padding: 16px; border-radius: 12px; }
+.portfolio-overview .overview-metric > span { color: #415751; font-size: .85rem; font-weight: 600; }
+.portfolio-overview .overview-values { display: grid; gap: .3rem; margin-top: 8px; }
+.portfolio-overview .overview-values strong { margin: 0; font-size: 1.45rem; font-weight: 650; letter-spacing: -.025em; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.portfolio-overview .overview-balances strong { font-size: 1rem; letter-spacing: 0; }
+.portfolio-overview .overview-sections { font-size: .9rem; }
+.portfolio-overview .overview-sections h2 { font-size: 1.05rem; letter-spacing: -.015em; }
+.portfolio-overview .overview-sections meter { height: 12px; }

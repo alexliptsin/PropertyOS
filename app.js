@@ -463,15 +463,18 @@ function dashboard() {
     if (!currency) continue;
     balances[currency] = (balances[currency] ?? 0) + invoiceBalance(entry).remaining;
   }
-  const net = Object.entries(balances).map(([currency, cents]) => money(cents / 100, currency)).join(" · ") || "—";
+  const net = Object.entries(balances).sort(([a], [b]) => a.localeCompare(b))
+    .map(([currency, cents]) => money(cents / 100, currency));
   const metrics = [["Properties", data.properties.filter(property => !property.archived).length, "properties"], ["Occupancy", occupancy, "spaces"],
     ["Outstanding invoices", net, "ledger"], ["Open requests", open.length, "maintenance"]];
   const upcoming = fixedTermsEnding(active, 60).sort((a, b) => a.end.localeCompare(b.end));
-  return heading("Portfolio overview", "See occupancy, balances, and work that needs attention.",
+  return '<div class="portfolio-overview">' + heading("Portfolio overview", "See occupancy, balances, and work that needs attention.",
     sharedWorkspace ? '<a class="dashboard-button" href="/portal.html">Dashboard</a>' :
       '<button data-add="properties">Add property</button><button data-add="ledger" data-entry="Expense">Record expense</button>') +
     '<div class="metrics">' + metrics.map(([name, value, page]) => '<a class="card metric overview-metric" href="#' + page +
-      '"><span>' + escape(name) + '</span><strong>' + escape(value) + '</strong></a>').join("") + '</div>' +
+      '"><span>' + escape(name) + '</span><div class="overview-values' + (page === "ledger" ? ' overview-balances' : '') + '">' +
+      (Array.isArray(value) ? (value.length ? value : ["—"]) : [value])
+        .map(amount => '<strong>' + escape(amount) + '</strong>').join("") + '</div></a>').join("") + '</div>' +
     '<div class="overview-sections"><div class="grid">' + occupancyCard("Units", "Unit", active) + occupancyCard("Rooms", "Room", active) + '</div>' +
     '<section class="card"><div class="overview-header"><h2>Income and expenses</h2><a href="#ledger">Financials</a></div>' +
     '<div class="portfolio-filters"><label>Period<select id="payment-period"><option value="3">3 months</option><option value="6" selected>6 months</option><option value="12">12 months</option></select></label>' +
@@ -479,7 +482,7 @@ function dashboard() {
       .map(currency => '<option>' + escape(currency) + '</option>').join("") + '</select></label></div><div id="payment-trend" aria-live="polite"></div></section>' +
     '<div class="grid">' +
     listCard("Open maintenance", open.slice(0, 5).map(ticket => [ticket.name, ticket.priority, recordLink("maintenance", ticket.id)]), "No open requests.", "maintenance") +
-    leaseAgenda(upcoming) + '</div></div>';
+    leaseAgenda(upcoming) + '</div></div></div>';
 }
 
 function occupancyCard(title, type, active) {
