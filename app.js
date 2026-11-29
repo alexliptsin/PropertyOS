@@ -632,7 +632,7 @@ function leasesPage() {
   const scope = propertyScope();
   const linkedLease = find("leases", routeParams().get("lease"));
   const properties = scope ? [scope] : data.properties;
-  return heading("Leases", views.leases.summary, '<button data-add="leases">Add lease</button>') +
+  return heading("Leases", views.leases.summary, '<button type="button" data-add="leases">Add lease</button>', true) +
     (linkedLease ? '<p class="scope-link"><a href="#leases">View all leases</a></p>' : "") +
     (linkedLease ? "" : '<div class="metrics lease-metrics" id="lease-totals"></div>' +
     '<div class="portfolio-filters compact-filters"><label>Search leases<input type="search" id="lease-search" placeholder="Tenant, property, unit, or room"></label>' +
@@ -817,7 +817,8 @@ function tenantsPage() {
         '</small></div><span>' + leaseState(lease) + '</span></li>').join("") + '</ul>' : '<p class="muted">No lease on file.</p>') +
       '</section></div>' + tenantBilling(tenant, leases);
   }
-  return heading("Tenants", views.tenants.summary, scope ? '<a href="#tenants">All tenants</a>' : '<button data-add="tenants">Add tenant</button>') +
+  return heading("Tenants", views.tenants.summary,
+    scope ? '<a href="#tenants">All tenants</a>' : '<button type="button" data-add="tenants">Add tenant</button>', true) +
     '<div class="portfolio-filters compact-filters"><label>Search tenants<input id="tenant-search" type="search" placeholder="Name, contact, property, unit, or room"></label>' +
     (scope ? "" : countryFilter()) +
     (scope ? "" : '<label>Property<select id="tenant-property"><option value="">All properties</option>' +
@@ -1648,10 +1649,10 @@ function records(key) {
   const showLegacy = key === "spaces" && routeParams().has("legacyRooms");
   if (key === "spaces") entries = showLegacy ? legacyRooms : entries.filter(record => record.type !== "Room" && activeSpace(record));
   const add = key === "spaces" && scope && (scope.archived || propertyType(scope) === singleUnit) ? "" :
-    '<button data-add="' + key + '">Add ' + (key === "spaces" ? "unit" : item) + '</button>';
+    '<button type="button" data-add="' + key + '">Add ' + (key === "spaces" ? "unit" : item) + '</button>';
   const base = scope ? propertyLink(key, scope.id) : "#" + key;
   const intro = showLegacy ? heading("Unassigned rooms", "", recordAnchor(base, "Back to Units")) :
-    key === "spaces" ? heading("Units", "Open a unit to see its details.", add) : heading(title, summary, add);
+    key === "spaces" ? heading("Units", "Open a unit to see its details.", add, true) : heading(title, summary, add);
   return intro + (entries.length ? tablePlaceholder(entries, page => recordTable(key, page, key === "spaces" && !showLegacy)) : '<p class="card">No records yet.</p>') +
     (!showLegacy && legacyRooms.length ? '<p>' + recordAnchor(base + (scope ? "&" : "?") + "legacyRooms", "View unassigned rooms") + '</p>' : "") +
     archivedRecords("Archived units", archived.map(unit =>
