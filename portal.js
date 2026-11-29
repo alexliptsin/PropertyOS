@@ -157,17 +157,36 @@ function managerDashboard(properties, spaces, leases, workspaces, composite, mon
   scroll.setAttribute("aria-label", "CAD and USD monthly income");
   const chart = element("ol", undefined, "portal-income-chart");
   const amounts = series.flatMap(({ months }) => months);
-  const low = Math.min(0, ...amounts);
-  const high = Math.max(0, ...amounts);
-  const span = high - low || 1;
+  const minimum = Math.min(0, ...amounts);
+  const maximum = Math.max(0, ...amounts);
+  const roughStep = Math.max(1, (maximum - minimum || 100) / 4);
+  const magnitude = 10 ** Math.floor(Math.log10(roughStep));
+  const step = [1, 2, 5, 10].find(value => value * magnitude >= roughStep) * magnitude;
+  const low = Math.floor(minimum / step) * step;
+  const high = Math.max(low + step, Math.ceil(maximum / step) * step);
+  const span = high - low;
   const zero = -100 * low / span;
+  const graph = element("div", undefined, "portal-income-graph");
+  const axis = element("div", undefined, "portal-income-axis");
+  axis.setAttribute("aria-hidden", "true");
+  const axisFormat = new Intl.NumberFormat("en-CA", { notation: "compact", maximumFractionDigits: 2 });
+  for (let value = low; value <= high; value += step) {
+    const tick = element("span", axisFormat.format(value / 100));
+    tick.style.bottom = (100 * (value - low) / span) + "%";
+    axis.append(tick);
+  }
   for (let month = 0; month < 12; month++) {
     const column = element("li");
     const plot = element("div", undefined, "portal-income-plot");
     plot.setAttribute("aria-hidden", "true");
     plot.style.setProperty("--zero", zero + "%");
+    plot.style.setProperty("--grid-step", (100 * step / span) + "%");
     const name = monthFormat.format(Date.UTC(year, month, 1));
-    column.append(plot, element("span", name));
+    const values = series.map(({ currency, months }) => money(months[month], currency)).join(" · ");
+    const label = element("span", name);
+    const detail = element("small", values, "portal-income-detail");
+    column.tabIndex = 0;
+    column.append(plot, label, detail);
     for (const { currency, months } of series) {
       const amount = months[month];
       const bar = element("span", undefined, amount < 0 ? "portal-income-negative" : "");
@@ -175,11 +194,11 @@ function managerDashboard(properties, spaces, leases, workspaces, composite, mon
       bar.style.bottom = (zero + Math.min(0, 100 * amount / span)) + "%";
       bar.style.height = Math.abs(100 * amount / span) + "%";
       plot.append(bar);
-      column.append(element("strong", money(amount, currency)));
     }
     chart.append(column);
   }
-  scroll.append(chart);
+  graph.append(axis, chart);
+  scroll.append(graph);
   section.append(scroll);
   return [overview, section];
 }

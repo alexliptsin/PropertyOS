@@ -42,10 +42,15 @@
 .portal-income-legend li::before { content: ""; width: .75rem; height: .75rem; border-radius: .15rem; background: var(--series-color); }
 .portal-income-legend [data-currency="CAD"], .portal-income-plot [data-currency="CAD"] { --series-color: var(--cad-bar); }
 .portal-income-legend [data-currency="USD"], .portal-income-plot [data-currency="USD"] { --series-color: var(--usd-bar); }
-.portal-income-chart { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); min-width: 57rem; margin: 0 0 .75rem; padding: 0; list-style: none; }
-.portal-income-chart li { display: grid; gap: .35rem; text-align: center; font-size: .8rem; }
-.portal-income-chart strong { font-size: .75rem; font-variant-numeric: tabular-nums; }
-.portal-income-plot { position: relative; height: 12rem; background: repeating-linear-gradient(to top, #dce6e0 0 1px, transparent 1px 25%); }
+.portal-income-graph { --plot-height: 12rem; display: grid; grid-template-columns: 3rem minmax(0, 1fr); min-width: 36rem; padding: .75rem 0; }
+.portal-income-axis { position: relative; height: var(--plot-height); color: #41584e; font-size: .75rem; }
+.portal-income-axis span { position: absolute; right: .45rem; transform: translateY(50%); white-space: nowrap; }
+.portal-income-chart { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); margin: 0; padding: 0; list-style: none; }
+.portal-income-chart li { position: relative; display: grid; gap: .35rem; text-align: center; font-size: .8rem; }
+.portal-income-plot { position: relative; height: var(--plot-height); border-top: 1px solid #dce6e0; background: repeating-linear-gradient(to top, #dce6e0 0 1px, transparent 1px var(--grid-step)); }
+.portal-income-detail { position: absolute; z-index: 2; top: .6rem; left: 0; padding: .35rem .55rem; border-radius: .35rem; background: #12382f; color: white; font-size: .75rem; white-space: nowrap; opacity: 0; pointer-events: none; }
+.portal-income-chart li:nth-child(n+7) .portal-income-detail { left: auto; right: 0; }
+.portal-income-chart li:hover .portal-income-detail, .portal-income-chart li:focus .portal-income-detail { opacity: 1; }
 .portal-income-plot::after { content: ""; position: absolute; inset-inline: 0; bottom: var(--zero); border-top: 1px solid #75998a; }
 .portal-income-plot span { position: absolute; width: 31%; background: var(--series-color); border-radius: .25rem .25rem 0 0; }
 .portal-income-plot [data-currency="CAD"] { left: 17%; }
