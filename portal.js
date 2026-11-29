@@ -217,7 +217,7 @@ async function showWorkspace() {
     manager ? Promise.all(portfolios.map(async portfolio => {
       const response = await post("/rest/v1/rpc/load_manager_workspace", { target: portfolio.id });
       if (!response.ok) throw new Error("Income records could not be loaded.");
-      return (await response.json()).workspace;
+      return { ...((await response.json()).workspace), portfolioId: portfolio.id };
     })).catch(() => null) : null
   ]);
   const needsPortfolio = !manager && tenants.length === 0;
@@ -240,8 +240,28 @@ async function showWorkspace() {
       refunded > 0 && "Refunded " + money(refunded, invoice.currency)].filter(Boolean).join(" · ");
   }
   const label = { monthly: "Monthly", weekly: "Weekly", every_two_weeks: "Every two weeks" };
-  if (manager) records.replaceChildren(...managerDashboard(properties, spaces, leases, workspaces, composite, money, asOf));
-  else records.replaceChildren(
+  if (manager) {
+    const filters = document.createElement("div");
+    filters.className = "portfolio-filters";
+    filters.innerHTML = '<label>Location<select><option value="">All locations</option><option value="CA">Canada</option><option value="US">United States</option></select></label>';
+    const country = filters.querySelector("select");
+    country.disabled = !workspaces;
+    const dashboard = document.createElement("div");
+    dashboard.className = "portal-filtered-dashboard";
+    const renderDashboard = () => {
+      const scopedWorkspaces = country.value ? workspaces.map(workspace => ({
+        ...workspace, properties: workspace.properties.filter(property =>
+          /^(CA|US)(?:-|$)/i.exec(property.jurisdiction?.trim() ?? "")?.[1].toUpperCase() === country.value)
+      })) : workspaces;
+      const propertyKeys = new Set(scopedWorkspaces?.flatMap(workspace =>
+        workspace.properties.map(property => composite({ portfolio_id: workspace.portfolioId }, property.id))));
+      const scopedProperties = country.value ? properties.filter(property => propertyKeys.has(composite(property))) : properties;
+      dashboard.replaceChildren(...managerDashboard(scopedProperties, spaces, leases, scopedWorkspaces, composite, money, asOf));
+    };
+    country.addEventListener("change", renderDashboard);
+    renderDashboard();
+    records.replaceChildren(filters, dashboard);
+  } else records.replaceChildren(
     section("My rental", spaces.map(space => {
       const property = propertyIndex.get(composite(space, space.property_id));
       return [property?.name, property?.address, space.name].filter(Boolean).join(" · ");

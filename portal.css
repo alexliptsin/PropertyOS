@@ -66,3 +66,4 @@
 @media (max-width: 390px) {
   .portal-income-chart li > span { writing-mode: vertical-rl; justify-self: center; }
 }
+.portal-filtered-dashboard { display: grid; gap: 1rem; min-width: 0; }
