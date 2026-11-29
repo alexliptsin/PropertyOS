@@ -25,3 +25,19 @@
 #provider-status { margin: 0; font-size: .85rem; color: #41584e; }
 .portal-divider { display: flex; align-items: center; gap: .7rem; color: #41584e; }
 .portal-divider::after, .portal-divider::before { content: ""; flex: 1; border-top: 1px solid #dce6e0; }
+
+.portal-dashboard-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 1rem; }
+.portal-dashboard-header h1 { margin: 0; font-size: clamp(1.6rem, 4vw, 2.35rem); }
+.portal-summary { padding: clamp(1rem, 3vw, 1.75rem); background: #fff; border: 1px solid #dce6e0; border-radius: 1rem; min-width: 0; }
+.portal-summary h2 { margin: 0 0 1rem; }
+.portal-summary-note { color: #41584e; margin: -.4rem 0 1rem; }
+.portal-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); gap: .75rem; }
+.portal-metric { display: grid; gap: .2rem; padding: 1rem; background: #eef6f0; border-radius: .7rem; color: #183c32; }
+.portal-metric strong { font-size: 2rem; line-height: 1.15; font-variant-numeric: tabular-nums; }
+.portal-metric small { color: #41584e; }
+.portal-table-scroll { overflow-x: auto; }
+.portal-performance { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.portal-performance th, .portal-performance td { padding: .75rem .6rem; border-bottom: 1px solid #dce6e0; text-align: right; white-space: nowrap; }
+.portal-performance th:first-child { text-align: left; }
+.portal-performance thead { background: #eef6f0; color: #183c32; }
+.portal-pager { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: .65rem; margin-top: 1rem; }
