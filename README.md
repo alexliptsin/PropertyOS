@@ -12,3 +12,9 @@ This prototype uses browser local storage. Use fictional data. It has no sign-in
 
 The planned production stack is Next.js, ASP.NET Core, PostgreSQL, and Azure. Production milestones include organization isolation, tenant access, document storage, rent receipt generation, payment processing, and jurisdiction-specific compliance workflows.
 
+
+## Tenant portal invitations on Preview
+
+Apply the tenant portal invitations migration to the Preview Supabase database. Set the server-only Vercel Preview variable `SUPABASE_SERVICE_ROLE_KEY` and set `PROPERTYOS_TENANT_PORTAL_URL` to a Preview `/portal.html` URL accessible to tenants. Add this exact URL to the Supabase Auth redirect allowlist. Configure custom SMTP in Supabase Auth for delivery to tenant addresses. Use the default invite template or keep its confirmation link when customizing it.
+
+In the shared workspace, open a tenant profile and choose **Invite to portal** from the actions menu. Confirm the recipient. The tenant opens the Auth invite email, sets a password, and signs in with their invited email address. The current invite flow supports new Auth accounts.

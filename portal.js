@@ -19,6 +19,7 @@ const managerSessionKey = "propertyos.preview.manager";
 let creating = false;
 let config;
 let accessToken;
+let tenantInvite;
 
 async function request(path, options = {}) {
   const headers = new Headers(options.headers);
@@ -369,9 +370,26 @@ form.addEventListener("submit", async event => {
   event.preventDefault();
   if (!config || submit.disabled) return;
   submit.disabled = true;
-  status.textContent = creating ? "Creating account…" : "Signing in…";
+  status.textContent = tenantInvite ? "Setting up your account…" : creating ? "Creating account…" : "Signing in…";
   const fields = new FormData(form);
   try {
+    if (tenantInvite) {
+      const claim = await post("/rest/v1/rpc/accept_tenant_portal_invite", tenantInvite);
+      if (!claim.ok) throw new Error("The invitation could not be accepted. Contact your property manager.");
+      const update = await request("/auth/v1/user", {
+        method: "PUT", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ password: fields.get("password") })
+      });
+      if (!update.ok) throw new Error("Could not save your password. Try a different password or reopen the invitation.");
+      const email = form.elements.email.value;
+      tenantInvite = undefined;
+      form.elements.email.readOnly = false;
+      accountMode(false);
+      status.textContent = "Password saved. Sign in with " + email + " to open your tenant portal.";
+      accessToken = undefined;
+      mode.hidden = social.hidden = false;
+      return;
+    }
     const path = creating ? "/auth/v1/signup?redirect_to=" + encodeURIComponent(callback) : "/auth/v1/token?grant_type=password";
     const response = await post(path, { email: String(fields.get("email")).trim(), password: fields.get("password") });
     if (!response.ok) throw new Error(response.status === 429 ? "Too many attempts. Try again in a few minutes." :
@@ -383,7 +401,7 @@ form.addEventListener("submit", async event => {
       await connectSession(response);
     }
   } catch (error) {
-    accessToken = undefined;
+    if (!tenantInvite) accessToken = undefined;
     status.textContent = error.message;
   } finally {
     form.elements.password.value = "";
@@ -456,7 +474,9 @@ for (const button of providerButtons) {
 const incoming = new URL(location.href);
 const code = incoming.searchParams.get("code");
 const callbackError = incoming.searchParams.has("error") || new URLSearchParams(incoming.hash.slice(1)).has("error");
-const confirmation = new URLSearchParams(incoming.hash.slice(1)).get("type") === "signup";
+const authFragment = new URLSearchParams(incoming.hash.slice(1));
+const confirmation = authFragment.get("type") === "signup";
+const invitationToken = authFragment.get("type") === "invite" ? authFragment.get("access_token") : null;
 if (code || callbackError || incoming.hash) history.replaceState(null, "", callback);
 
 fetch("/api/portal-config", { cache: "no-store" })
@@ -471,7 +491,25 @@ fetch("/api/portal-config", { cache: "no-store" })
       const verifier = sessionStorage.getItem(verifierKey);
       if (code || callbackError) sessionStorage.removeItem(verifierKey);
       if (callbackError) throw new Error("The sign-in link could not be used. Please try again.");
-      if (code) {
+      if (invitationToken) {
+        accessToken = invitationToken;
+        const result = await request("/auth/v1/user");
+        if (!result.ok) throw new Error("This invitation is invalid or expired.");
+        const user = await result.json();
+        const invite = user.user_metadata?.portal_invite;
+        if (!invite?.target || !invite.tenant || !user.email) throw new Error("This invitation is invalid.");
+        tenantInvite = { target: invite.target, tenant: invite.tenant };
+        sessionStorage.removeItem(managerSessionKey);
+        subtitle.textContent = "Set up your tenant portal";
+        description.textContent = "Use your invited email to sign in. Choose a password for your account.";
+        form.elements.email.value = user.email;
+        form.elements.email.readOnly = true;
+        password.autocomplete = "new-password";
+        password.minLength = 8;
+        submit.textContent = "Save password";
+        mode.hidden = social.hidden = true;
+        password.focus();
+      } else if (code) {
         if (!verifier) throw new Error("Start social sign-in again from this tab.");
         const result = await post("/auth/v1/token?grant_type=pkce", { auth_code: code, code_verifier: verifier });
         if (!result.ok) throw new Error("Social sign-in expired or could not be completed. Please try again.");

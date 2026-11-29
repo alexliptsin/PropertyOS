@@ -5,6 +5,7 @@ const sharedWorkspace = new URLSearchParams(location.search).get("workspace") ==
 const sharedSessionKey = "propertyos.preview.manager";
 let saveWorkspace = next => localStorage.setItem("propertyos.workspace.v1", JSON.stringify(next));
 let sharedSignOut;
+let inviteTenant;
 let saveInProgress = false;
 
 const storageKey = "propertyos.workspace.v1";
@@ -69,6 +70,16 @@ try {
       } finally {
         saveInProgress = false;
       }
+    };
+    inviteTenant = async tenant => {
+      const response = await fetch("/api/invite-tenant", {
+        method: "POST",
+        headers: { Authorization: headers.Authorization, "Content-Type": "application/json" },
+        body: JSON.stringify({ target: session.portfolio, tenant })
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.error || "The invitation could not be sent.");
+      return result.email;
     };
     sharedSignOut = async () => {
       sessionStorage.removeItem(sharedSessionKey);
@@ -807,7 +818,9 @@ function tenantsPage() {
     const contact = views.tenants.fields.filter(field => field.key !== "name" && tenant[field.key]);
     return '<p class="scope-link">' + recordAnchor(scope ? propertyLink("tenants", scope.id) : "#tenants", "Back to tenants") + '</p>' +
       heading(tenant.name, "Tenant profile", '<div class="billing-actions"><button class="secondary" data-edit="' +
-        escape(tenant.id) + '">Edit tenant</button><button data-add="leases">Add lease</button></div>') +
+        escape(tenant.id) + '">Edit tenant</button><button data-add="leases">Add lease</button>' +
+        (inviteTenant ? '<button data-invite-tenant="' + escape(tenant.id) + '">Invite to portal</button>' : '') + '</div>') +
+      (inviteTenant ? '<p id="tenant-invite-status" role="status"></p>' : '') +
       '<div class="grid"><section class="card"><h2>Contact details</h2><dl class="tenant-contact">' +
       contact.map(field => '<div><dt>' + escape(field.label) + '</dt><dd>' + escape(tenant[field.key]) + '</dd></div>').join("") +
       '</dl></section><section class="card"><h2>Lease history</h2>' +
@@ -2500,7 +2513,7 @@ function validate(key, values, id, pendingRoom) {
   return "";
 }
 
-view.addEventListener("click", event => {
+view.addEventListener("click", async event => {
   const row = event.target.closest("[data-row-link]");
   if (row && !event.target.closest("a, button, input, select, label, .action-popover") && !window.getSelection()?.toString()) {
     location.hash = row.dataset.rowLink.slice(1);
@@ -2524,6 +2537,26 @@ view.addEventListener("click", event => {
   }
   const menu = event.target.closest(".action-popover");
   if (menu && event.target.closest("button, a")) menu.hidePopover();
+  if (button?.dataset.inviteTenant) {
+    const tenant = find("tenants", button.dataset.inviteTenant);
+    const message = view.querySelector("#tenant-invite-status");
+    if (!tenant?.email?.trim()) {
+      message.textContent = "Add an email address to the tenant profile first.";
+      return;
+    }
+    if (button.disabled || !confirm("Send a tenant portal invitation to " + tenant.email + "?")) return;
+    button.disabled = true;
+    message.textContent = "Sending invitation…";
+    try {
+      const email = await inviteTenant(tenant.id);
+      message.textContent = "Invitation emailed to " + email + ".";
+    } catch (error) {
+      message.textContent = error.message;
+    } finally {
+      button.disabled = false;
+    }
+    return;
+  }
   if (button?.dataset.invoiceAction) {
     const invoice = find("ledger", button.dataset.invoiceId);
     const { lease, billedTenant, note, amount, customCategory } = invoice;
