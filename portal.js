@@ -15,6 +15,7 @@ const password = form.elements.password;
 const passwordToggle = document.querySelector("#toggle-password");
 const callback = location.origin + location.pathname;
 const verifierKey = "propertyos.preview.pkce";
+const managerSessionKey = "propertyos.preview.manager";
 let creating = false;
 let config;
 let accessToken;
@@ -235,7 +236,7 @@ async function showWorkspace() {
     openWorkspace.type = "button";
     openWorkspace.textContent = "Open manager workspace";
     openWorkspace.addEventListener("click", () => {
-      sessionStorage.setItem("propertyos.preview.manager", JSON.stringify({ token: accessToken, portfolio: portfolios[0].id }));
+      sessionStorage.setItem(managerSessionKey, JSON.stringify({ token: accessToken, portfolio: portfolios[0].id }));
       location.assign("/index.html?workspace=shared#overview");
     });
     const header = document.createElement("div");
@@ -336,7 +337,7 @@ portfolioForm.addEventListener("submit", async event => {
 });
 
 signOut.addEventListener("click", async () => {
-  sessionStorage.removeItem("propertyos.preview.manager");
+  sessionStorage.removeItem(managerSessionKey);
   const token = accessToken;
   accessToken = undefined;
   records.replaceChildren();
@@ -403,6 +404,17 @@ fetch("/api/portal-config", { cache: "no-store" })
         await connectSession(result);
       } else if (confirmation) {
         status.textContent = "Email confirmed. Sign in to continue.";
+      } else {
+        const session = JSON.parse(sessionStorage.getItem(managerSessionKey) || "null");
+        if (session?.token && session.portfolio) {
+          accessToken = session.token;
+          try {
+            await showWorkspace();
+          } catch {
+            sessionStorage.removeItem(managerSessionKey);
+            throw new Error("Your dashboard session could not be restored. Sign in to continue.");
+          }
+        }
       }
     } catch (error) {
       accessToken = undefined;

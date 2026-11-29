@@ -1685,7 +1685,7 @@ function render() {
   const titles = { overview: { title: "Overview" }, ...views, ledger: { title: "Financials" }, compliance: { title: "Compliance" }, reports: { title: "Reports" } };
   const active = scope ? "properties" : key === "schedules" ? "ledger" : key;
   const navLink = id => '<a href="#' + id + '"' + (active === id ? ' aria-current="page"' : "") + '>' + escape(titles[id].title) + '</a>';
-  nav.innerHTML = navLink("overview") + [
+  nav.innerHTML = (sharedWorkspace ? '<a href="/portal.html">Dashboard</a>' : "") + navLink("overview") + [
     ["Portfolio", ["properties", "spaces", "tenants", "leases"]],
     ["Finances", ["ledger", "reports"]],
     ["Operations", ["maintenance", "compliance"]]
