@@ -319,7 +319,7 @@ function propertyWorkspace(property, section) {
 
 function portfolio() {
   return heading("Properties", "Manage your properties and see how each one is performing.", '<button data-add="properties">Add property</button>') +
-    '<div class="portfolio-filters"><label>Search properties<input type="search" id="property-search" placeholder="Name, address, or building type"></label>' +
+    '<div class="portfolio-filters compact-filters"><label>Search properties<input type="search" id="property-search" placeholder="Name, address, or building type"></label>' +
     '<label>Rental model<select id="property-model"><option value="">All rental models</option>' +
     rentalModels.map(model => '<option>' + escape(model) + '</option>').join("") + '</select></label>' +
     '<label>Occupancy<select id="property-occupancy"><option value="">Any occupancy</option><option value="vacant">Has vacancies</option></select></label>' +
@@ -606,17 +606,11 @@ function leasesPage() {
   const scope = propertyScope();
   const linkedLease = find("leases", routeParams().get("lease"));
   const properties = scope ? [scope] : data.properties;
-  const leases = linkedLease ? [linkedLease] : scope ? data.leases.filter(lease => propertyFor(lease.space)?.id === scope.id) : data.leases;
-  const metrics = [
-    ["Active leases", leases.filter(lease => leaseState(lease) === "Active").length],
-    ["Fixed terms ending in 30 days", fixedTermsEnding(leases, 30).length],
-    ["Scheduled leases", leases.filter(lease => leaseState(lease) === "Scheduled").length]
-  ];
   return heading("Leases", views.leases.summary, '<button data-add="leases">Add lease</button>') +
     (linkedLease ? '<p class="scope-link"><a href="#leases">View all leases</a></p>' : "") +
-    (linkedLease ? "" : '<div class="metrics lease-metrics">' + metrics.map(([label, count]) =>
-      '<div class="card metric"><span>' + label + '</span><strong>' + count + '</strong></div>').join("") + '</div>' +
-    '<div class="portfolio-filters"><label>Search leases<input type="search" id="lease-search" placeholder="Tenant, property, unit, or room"></label>' +
+    (linkedLease ? "" : '<div class="metrics lease-metrics" id="lease-totals"></div>' +
+    '<div class="portfolio-filters compact-filters"><label>Search leases<input type="search" id="lease-search" placeholder="Tenant, property, unit, or room"></label>' +
+    (scope ? "" : countryFilter() + currencyFilter()) +
     '<label>Lease status<select id="lease-filter"><option value="">All statuses</option><option>Active</option><option>Scheduled</option><option>Ended</option></select></label>' +
     (scope ? "" : '<label>Property<select id="lease-property"><option value="">All properties</option>' +
       properties.map(property => '<option value="' + escape(property.id) + '">' + escape(property.name) + '</option>').join("") + '</select></label>') +
@@ -728,12 +722,23 @@ function filterLeases() {
   const property = scope?.id || view.querySelector("#lease-property")?.value;
   const linkedLease = find("leases", routeParams().get("lease"));
   const groups = new Map();
-  const matches = data.leases.filter(lease => {
+  const scopedLeases = data.leases.filter(lease => {
+    if (linkedLease && linkedLease.id !== lease.id) return false;
     const building = propertyFor(lease.space);
-    const searchable = labelFor("leases", lease.id).toLowerCase();
-    return (scope || linkedLease || matchesFinancialProperty(building)) && (!linkedLease || linkedLease.id === lease.id) && (!property || building?.id === property) &&
-      (!status || leaseState(lease) === status) && searchable.includes(search);
+    return (scope || linkedLease || matchesFinancialProperty(building)) && (!property || building?.id === property);
   });
+  const totals = view.querySelector("#lease-totals");
+  if (totals) {
+    const metrics = [
+      ["Active leases", scopedLeases.filter(lease => leaseState(lease) === "Active").length],
+      ["Fixed terms ending in 30 days", fixedTermsEnding(scopedLeases, 30).length],
+      ["Scheduled leases", scopedLeases.filter(lease => leaseState(lease) === "Scheduled").length]
+    ];
+    totals.innerHTML = metrics.map(([label, count]) =>
+      '<div class="card metric"><span>' + label + '</span><strong>' + count.toLocaleString("en-CA") + '</strong></div>').join("");
+  }
+  const matches = scopedLeases.filter(lease => (!status || leaseState(lease) === status) &&
+    (!search || labelFor("leases", lease.id).toLowerCase().includes(search)));
   for (const lease of matches.sort((first, second) => second.start.localeCompare(first.start))) {
     const id = propertyFor(lease.space)?.id ?? "";
     if (!groups.has(id)) groups.set(id, []);
@@ -787,7 +792,8 @@ function tenantsPage() {
       '</section></div>' + tenantBilling(tenant, leases);
   }
   return heading("Tenants", views.tenants.summary, scope ? '<a href="#tenants">All tenants</a>' : '<button data-add="tenants">Add tenant</button>') +
-    '<div class="portfolio-filters"><label>Search tenants<input id="tenant-search" type="search" placeholder="Name, contact, property, unit, or room"></label>' +
+    '<div class="portfolio-filters compact-filters"><label>Search tenants<input id="tenant-search" type="search" placeholder="Name, contact, property, unit, or room"></label>' +
+    (scope ? "" : countryFilter()) +
     (scope ? "" : '<label>Property<select id="tenant-property"><option value="">All properties</option>' +
     data.properties.map(property => '<option value="' + escape(property.id) + '">' + escape(property.name) + '</option>').join("") +
     '</select></label>') + '<label>Lease status<select id="tenant-status"><option value="">All statuses</option><option>Active</option>' +
@@ -1002,7 +1008,7 @@ function financialsPage() {
     '<div class="transaction-statuses" role="group" aria-label="Invoice status">' +
     ["All", "Open", "Partially paid", "Overdue", "Paid", "Partially refunded", "Refunded", "Void"].map(status =>
       '<button type="button" class="secondary" data-ledger-status="' + status + '" aria-pressed="' + (status === "All") + '">' + status + '</button>').join("") + '</div>' +
-    '<div class="portfolio-filters financials-filters"><label>Search transactions<input type="search" id="ledger-search" placeholder="Tenant, space, category, or reference"></label>' +
+    '<div class="portfolio-filters compact-filters"><label>Search transactions<input type="search" id="ledger-search" placeholder="Tenant, space, category, or reference"></label>' +
     (scope ? "" : countryFilter() + currencyFilter()) +
     transactionTypeField("ledger") +
     transactionDateFields("ledger") +
@@ -1338,7 +1344,8 @@ function schedulesPage() {
     '<div class="billing-actions"><button class="secondary" data-run-billing>Post ready invoices</button>' +
     '<button class="secondary" data-post-ahead>Post ahead</button><button data-add="schedules">Add recurring invoice</button></div>') +
     '<p class="scope-link"><a href="' + escape(scope ? propertyLink("ledger", scope.id) : "#ledger") + '">Back to Financials</a></p>' +
-    '<div class="portfolio-filters" id="schedule-filters">' +
+    '<div class="portfolio-filters compact-filters" id="schedule-filters">' +
+    (scope ? "" : countryFilter() + currencyFilter()) +
     (scope ? "" : '<label>Property<select id="schedule-property"></select></label>') +
     '<label>Unit<select id="schedule-unit"></select></label>' +
     '<label>Room<select id="schedule-room"></select></label>' +
@@ -1734,10 +1741,9 @@ function render() {
     key === "compliance" ? compliance() : key === "reports" ? reportsPage() : records(key);
   view.innerHTML = scope ? propertyWorkspace(scope, key) + '<section class="property-section">' +
     page.replace("<h1>", "<h2>").replace("</h1>", "</h2>") + '</section>' : page;
-  if (!scope && !visibleDetail && ["overview", "spaces", "tenants", "leases", "schedules", "reports", "maintenance"].includes(key) &&
-    !(key === "tenants" && !view.querySelector("#tenant-search"))) {
-    view.querySelector(".heading")?.insertAdjacentHTML("afterend", '<div class="portfolio-filters">' + countryFilter() +
-      (["overview", "leases", "schedules", "reports"].includes(key) ? currencyFilter() : "") + '</div>');
+  if (!scope && !visibleDetail && ["overview", "spaces", "reports", "maintenance"].includes(key)) {
+    view.querySelector(".heading")?.insertAdjacentHTML("afterend", '<div class="portfolio-filters compact-filters">' + countryFilter() +
+      (["overview", "reports"].includes(key) ? currencyFilter() : "") + '</div>');
   }
   for (const table of view.querySelectorAll("[data-paginated-table]")) {
     const { entries, renderRows } = pendingTables[Number(table.dataset.paginatedTable)];
