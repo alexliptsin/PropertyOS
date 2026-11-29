@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Sign in · PropertyOS</title>
+<link rel="stylesheet" href="/styles.css">
+<script src="/portal.js" defer></script>
+</head>
+<body>
+<main style="width:min(100% - 2rem, 52rem);margin:3rem auto">
+<header class="heading"><div><h1>PropertyOS</h1><p id="portal-subtitle">Sign in to your workspace</p></div>
+<button id="sign-out" type="button" class="secondary" hidden>Sign out</button></header>
+<form id="sign-in" class="card" method="post" style="padding:1.5rem;max-width:30rem">
+<label>Email<input name="email" type="email" autocomplete="username" required></label>
+<label>Password<input name="password" type="password" autocomplete="current-password" required></label>
+<button type="submit" disabled>Sign in</button>
+</form>
+<p id="portal-status" role="status"></p>
+<div id="portal-records"></div>
+</main>
+</body>
+</html>
