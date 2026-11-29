@@ -1,5 +1,12 @@
 "use strict";
 
+(async () => {
+const sharedWorkspace = new URLSearchParams(location.search).get("workspace") === "shared";
+const sharedSessionKey = "propertyos.preview.manager";
+let saveWorkspace = next => localStorage.setItem("propertyos.workspace.v1", JSON.stringify(next));
+let sharedSignOut;
+let saveInProgress = false;
+
 const storageKey = "propertyos.workspace.v1";
 const localDate = (offset = 0) => {
   const date = new Date();
@@ -28,12 +35,64 @@ const sample = {
 let storageError = false;
 let data;
 try {
-  const stored = localStorage.getItem(storageKey);
-  data = stored ? JSON.parse(stored) : structuredClone(sample);
+  if (sharedWorkspace) {
+    const session = JSON.parse(sessionStorage.getItem(sharedSessionKey) || "null");
+    if (!session?.token || !session?.portfolio) {
+      location.replace("/portal.html");
+      return;
+    }
+    const configResponse = await fetch("/api/portal-config", { cache: "no-store" });
+    if (!configResponse.ok) throw new Error("Shared workspace is unavailable.");
+    const config = await configResponse.json();
+    const headers = { apikey: config.key, Authorization: "Bearer " + session.token, "Content-Type": "application/json" };
+    const rpc = async (name, body) => {
+      const response = await fetch(config.url + "/rest/v1/rpc/" + name, { method: "POST", headers, body: JSON.stringify(body) });
+      if (!response.ok) {
+        const error = await response.json().catch(() => ({}));
+        if (response.status === 401) {
+          sessionStorage.removeItem(sharedSessionKey);
+          location.replace("/portal.html");
+        }
+        if (error.code === "40001") throw new Error("Another session saved changes. Reload before editing again.");
+        throw new Error(error.message || "The shared workspace request failed.");
+      }
+      return response.json();
+    };
+    const state = await rpc("load_manager_workspace", { target: session.portfolio });
+    data = state.workspace;
+    let revision = state.revision;
+    saveWorkspace = async next => {
+      if (saveInProgress) throw new Error("A save is already in progress.");
+      saveInProgress = true;
+      try {
+        revision = await rpc("save_manager_workspace", { target: session.portfolio, expected_revision: revision, document: next });
+      } finally {
+        saveInProgress = false;
+      }
+    };
+    sharedSignOut = async () => {
+      sessionStorage.removeItem(sharedSessionKey);
+      await fetch(config.url + "/auth/v1/logout?scope=local", { method: "POST", headers }).catch(() => {});
+      location.replace("/portal.html");
+    };
+  } else {
+    const stored = localStorage.getItem(storageKey);
+    data = stored ? JSON.parse(stored) : structuredClone(sample);
+  }
   data.schedules ??= [];
   if (!Object.keys(sample).every(key => Array.isArray(data[key]))) throw new Error("Invalid workspace");
 } catch {
   storageError = true;
+  if (sharedWorkspace) {
+    const warning = document.createElement("p");
+    warning.setAttribute("role", "alert");
+    warning.textContent = "The shared manager workspace could not be loaded.";
+    const signIn = document.createElement("a");
+    signIn.href = "/portal.html";
+    signIn.textContent = "Return to sign in";
+    document.body.replaceChildren(warning, signIn);
+    return;
+  }
   data = structuredClone(sample);
 }
 
@@ -157,7 +216,7 @@ function affectedSpaces(key, id) {
     space.id === id || space.unit === id).map(space => space.id));
 }
 
-function toggleArchive(key, id) {
+async function toggleArchive(key, id) {
   const record = find(key, id);
   if (!record) return;
   const affected = affectedSpaces(key, id);
@@ -167,7 +226,7 @@ function toggleArchive(key, id) {
   }
   const next = { ...data, [key]: data[key].map(item => item.id === id ? { ...item, archived: !record.archived } : item) };
   try {
-    localStorage.setItem(storageKey, JSON.stringify(next));
+    await saveWorkspace(next);
   } catch {
     notify("This browser could not save the change.");
     return;
@@ -177,7 +236,7 @@ function toggleArchive(key, id) {
   notify(record.archived ? "Restored." : "Archived.");
 }
 
-function deleteEditedRecord() {
+async function deleteEditedRecord() {
   const { key, id } = editing;
   const record = id && find(key, id);
   if (!record || (key !== "properties" && (key !== "spaces" || record.type === "Room"))) return;
@@ -191,7 +250,7 @@ function deleteEditedRecord() {
   const next = { ...data, spaces: data.spaces.filter(space => !affected.has(space.id)) };
   if (key === "properties") next.properties = data.properties.filter(property => property.id !== id);
   try {
-    localStorage.setItem(storageKey, JSON.stringify(next));
+    await saveWorkspace(next);
   } catch {
     error.textContent = "This browser could not save the deletion.";
     return;
@@ -333,7 +392,7 @@ function openVoidInvoice(invoice) {
   editor.showModal();
 }
 
-function voidInvoice(invoice) {
+async function voidInvoice(invoice) {
   if (!invoice?.invoice || invoice.voidedOn || invoicePayments(invoice.id).length) {
     error.textContent = "Only invoices without payment or deposit application history can be voided.";
     return;
@@ -341,7 +400,7 @@ function voidInvoice(invoice) {
   const next = { ...data, ledger: data.ledger.map(entry =>
     entry.id === invoice.id ? { ...entry, voidedOn: today } : entry) };
   try {
-    localStorage.setItem(storageKey, JSON.stringify(next));
+    await saveWorkspace(next);
   } catch {
     error.textContent = "This browser could not save the voided invoice.";
     return;
@@ -575,7 +634,7 @@ function openEndLease(id) {
   editor.showModal();
 }
 
-function saveLeaseEnd(id, fields) {
+async function saveLeaseEnd(id, fields) {
   const lease = find("leases", id);
   if (!lease || lease.tenancyEnd || leaseState(lease) !== "Active") return;
   const tenancyEnd = fields.get("tenancyEnd");
@@ -593,7 +652,7 @@ function saveLeaseEnd(id, fields) {
   if (error.textContent) return;
   const next = { ...data, leases: data.leases.map(item => item.id === id ? updated : item) };
   try {
-    localStorage.setItem(storageKey, JSON.stringify(next));
+    await saveWorkspace(next);
   } catch {
     error.textContent = "This browser could not save the lease end.";
     return;
@@ -607,7 +666,7 @@ function saveLeaseEnd(id, fields) {
     undefined, updated, { terminationDate: tenancyEnd });
 }
 
-function reactivateLease(id) {
+async function reactivateLease(id) {
   const lease = find("leases", id);
   if (!lease?.tenancyEnd || storageError) return;
   const updated = { ...lease, term: leaseTerm(lease), frequency: scheduleFrequency(lease), tenancyEnd: "", endReason: "" };
@@ -619,7 +678,7 @@ function reactivateLease(id) {
   if (!confirm("Reinstate this lease and clear its confirmed termination?")) return;
   const next = { ...data, leases: data.leases.map(item => item.id === id ? updated : item) };
   try {
-    localStorage.setItem(storageKey, JSON.stringify(next));
+    await saveWorkspace(next);
   } catch {
     notify("This browser could not reinstate the lease.");
     return;
@@ -1268,7 +1327,7 @@ function openRentChange(id) {
   editor.showModal();
 }
 
-function saveRentChange(id, fields) {
+async function saveRentChange(id, fields) {
   const lease = find("leases", id);
   if (!lease || leaseState(lease) === "Ended") return;
   const date = fields.get("effectiveDate");
@@ -1324,7 +1383,7 @@ function saveRentChange(id, fields) {
     ledger: data.ledger.map(invoice => adjusted.has(invoice.id) ? { ...invoice, amount: versions.get(invoice.schedule).amount } : invoice)
   };
   try {
-    localStorage.setItem(storageKey, JSON.stringify(next));
+    await saveWorkspace(next);
   } catch {
     error.textContent = "This browser could not save the rent change.";
     return;
@@ -1368,7 +1427,7 @@ function openPayerEditor(id) {
   editor.showModal();
 }
 
-function saveRentPayer(id, payer) {
+async function saveRentPayer(id, payer) {
   const schedule = find("schedules", id);
   const lease = find("leases", schedule.lease);
   const group = matchingRentSchedules(schedule);
@@ -1384,7 +1443,7 @@ function saveRentPayer(id, payer) {
     start, billingDay: schedule.billingDay ?? Number(schedule.start.slice(-2)) };
   const next = { ...data, schedules: [...data.schedules.map(item => ids.has(item.id) ? { ...item, state: "Paused" } : item), replacement] };
   try {
-    localStorage.setItem(storageKey, JSON.stringify(next));
+    await saveWorkspace(next);
   } catch {
     error.textContent = "This browser could not save the billing change.";
     return;
@@ -1409,7 +1468,7 @@ function readyInvoices(schedule, { through = localDate(), dueThrough, nextOnly =
   return invoices;
 }
 
-function postDueInvoices({ scheduleId, dueThrough } = {}) {
+async function postDueInvoices({ scheduleId, dueThrough } = {}) {
   const scope = propertyScope();
   const through = localDate();
   const invoices = [];
@@ -1425,7 +1484,7 @@ function postDueInvoices({ scheduleId, dueThrough } = {}) {
   }
   const next = { ...data, ledger: [...data.ledger, ...invoices] };
   try {
-    localStorage.setItem(storageKey, JSON.stringify(next));
+    await saveWorkspace(next);
   } catch {
     if (editor.open) error.textContent = "This browser could not save the invoices.";
     else notify("This browser could not save the invoices.");
@@ -1688,7 +1747,7 @@ async function saveSpaceMedia(formData, submit) {
     const record = { ...room, name, description: formData.get("roomDescription").trim(), photos };
     const spaces = find("spaces", room.id) ? data.spaces.map(item => item.id === room.id ? record : item) : [...data.spaces, record];
     const next = { ...data, spaces };
-    localStorage.setItem(storageKey, JSON.stringify(next));
+    await saveWorkspace(next);
     data = next;
     editor.close();
     render();
@@ -2704,7 +2763,7 @@ form.addEventListener("submit", async event => {
       undefined, date < today ? date : today, "Deposit")];
   }
   try {
-    localStorage.setItem(storageKey, JSON.stringify(next));
+    await saveWorkspace(next);
   } catch {
     error.textContent = "This browser could not save the record.";
     return;
@@ -2721,5 +2780,17 @@ form.addEventListener("submit", async event => {
   else location.hash = key;
   notify(posted.length ? "Schedule saved. " + posted.length + (posted.length === 1 ? " invoice posted." : " invoices posted.") : "Record saved.");
 });
+if (sharedSignOut) {
+  const brand = document.querySelector(".workspace");
+  brand.textContent = "SHARED WORKSPACE";
+  const logoutButton = document.createElement("button");
+  logoutButton.className = "secondary";
+  logoutButton.type = "button";
+  logoutButton.textContent = "Sign out";
+  logoutButton.addEventListener("click", sharedSignOut);
+  document.querySelector(".top .avatar").replaceWith(logoutButton);
+}
 window.addEventListener("hashchange", render);
 render();
+
+})();

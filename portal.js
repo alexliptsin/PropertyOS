@@ -31,10 +31,23 @@ async function rows(table, columns) {
   while (true) {
     const query = new URLSearchParams({ select: columns, order: "portfolio_id,id", limit: "500", offset: String(result.length) });
     const response = await request("/rest/v1/" + table + "?" + query);
-    if (!response.ok) throw new Error("Records could not be loaded. Try signing in again.");
+    if (!response.ok) {
+      const detail = await response.json().catch(() => ({}));
+      throw Object.assign(new Error("Records could not be loaded. Try signing in again."), { code: detail.code });
+    }
     const page = await response.json();
     result.push(...page);
     if (page.length < 500) return result;
+  }
+}
+
+async function invoiceRows() {
+  const columns = "portfolio_id,id,reference,amount_cents,currency,due_date,voided_on";
+  try {
+    return await rows("invoices", columns + ",remaining_cents,refunded_cents,settlement_events");
+  } catch (error) {
+    if (error.code !== "42703") throw error;
+    return rows("invoices", columns);
   }
 }
 
@@ -60,17 +73,32 @@ async function showWorkspace() {
     rows("properties", "portfolio_id,id,name,address,currency"),
     rows("spaces", "portfolio_id,id,property_id,name,kind"),
     rows("leases", "portfolio_id,id,space_id,start_date,fixed_end_date,confirmed_end_date,rent_cents,billing_frequency"),
-    rows("invoices", "portfolio_id,id,reference,amount_cents,currency,due_date,voided_on"),
+    invoiceRows(),
     rows("tenants", "portfolio_id,id")
   ]);
-  const portfolioResponse = await request("/rest/v1/portfolios?select=id&limit=1");
+  const portfolioResponse = await request("/rest/v1/portfolios?select=id&order=id&limit=1");
   if (!portfolioResponse.ok) throw new Error("Workspace access could not be checked.");
-  const manager = (await portfolioResponse.json()).length > 0;
+  const portfolios = await portfolioResponse.json();
+  const manager = portfolios.length > 0;
   const needsPortfolio = !manager && tenants.length === 0;
   const composite = (row, id = row.id) => row.portfolio_id + ":" + id;
   const propertyIndex = new Map(properties.map(property => [composite(property), property]));
   const spaceIndex = new Map(spaces.map(space => [composite(space), space]));
   const money = (cents, currency) => new Intl.NumberFormat("en-CA", { style: "currency", currency, currencyDisplay: "code" }).format(cents / 100);
+  const asOf = new Date().toLocaleDateString("sv-SE");
+  function invoiceLine(invoice) {
+    let paid = 0;
+    let refunded = 0;
+    for (const event of invoice.settlement_events || []) {
+      if (!event.date || event.date > asOf) continue;
+      if (event.refund) refunded += Number(event.cents);
+      else paid += Number(event.cents);
+    }
+    return [invoice.reference, "Due " + invoice.due_date, money(invoice.amount_cents, invoice.currency),
+      invoice.voided_on ? "Void" : invoice.remaining_cents != null &&
+        "Balance " + money(Number(invoice.amount_cents) - paid, invoice.currency),
+      refunded > 0 && "Refunded " + money(refunded, invoice.currency)].filter(Boolean).join(" · ");
+  }
   const label = { monthly: "Monthly", weekly: "Weekly", every_two_weeks: "Every two weeks" };
   records.replaceChildren(
     section(manager ? "Rental spaces" : "My rental", spaces.map(space => {
@@ -84,14 +112,22 @@ async function showWorkspace() {
         lease.fixed_end_date && "Fixed term ends " + lease.fixed_end_date,
         money(lease.rent_cents, property?.currency || "CAD"), label[lease.billing_frequency]].filter(Boolean).join(" · ");
     })),
-    section(manager ? "Invoices" : "My invoices", invoices.map(invoice => [
-      invoice.reference, "Due " + invoice.due_date, money(invoice.amount_cents, invoice.currency), invoice.voided_on && "Void"
-    ].filter(Boolean).join(" · ")))
+    section(manager ? "Invoices" : "My invoices", invoices.map(invoiceLine))
   );
   subtitle.textContent = manager ? "Manager preview" : needsPortfolio ? "Set up your portfolio" : "Tenant portal";
   description.hidden = mode.hidden = social.hidden = true;
   portfolioForm.hidden = !needsPortfolio;
   if (needsPortfolio) records.replaceChildren();
+  if (manager) {
+    const openWorkspace = document.createElement("button");
+    openWorkspace.type = "button";
+    openWorkspace.textContent = "Open manager workspace";
+    openWorkspace.addEventListener("click", () => {
+      sessionStorage.setItem("propertyos.preview.manager", JSON.stringify({ token: accessToken, portfolio: portfolios[0].id }));
+      location.assign("/index.html?workspace=shared#overview");
+    });
+    records.prepend(openWorkspace);
+  }
   form.hidden = true;
   signOut.hidden = false;
   status.textContent = needsPortfolio || properties.length || leases.length || invoices.length ? "" : "No rental records have been assigned to this account.";
@@ -183,6 +219,7 @@ portfolioForm.addEventListener("submit", async event => {
 });
 
 signOut.addEventListener("click", async () => {
+  sessionStorage.removeItem("propertyos.preview.manager");
   const token = accessToken;
   accessToken = undefined;
   records.replaceChildren();
