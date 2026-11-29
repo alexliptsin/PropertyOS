@@ -1,15 +1,15 @@
 .portal { min-height: 100vh; background: #f4f7f4; }
 .portal [hidden] { display: none !important; }
 .portal-header { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 1rem clamp(1rem, 5vw, 4rem); background: #fff; border-bottom: 1px solid #dce6e0; }
-.portal-brand { display: inline-flex; align-items: center; gap: .65rem; color: #183c32; text-decoration: none; font-size: 1.2rem; font-weight: 750; }
+.portal-brand { display: inline-flex; align-items: center; gap: .65rem; color: #183c32; text-decoration: none; font-size: 1.0625rem; font-weight: 700; }
 .portal-brand span { display: grid; place-items: center; width: 2.15rem; height: 2.15rem; border-radius: .6rem; background: #cce9d8; font-size: .8rem; }
 .portal-main { max-width: 66rem; margin: auto; padding: clamp(1rem, 5vw, 4rem); }
 .portal-layout { display: grid; grid-template-columns: 1fr 1.2fr; border-radius: 1.25rem; overflow: hidden; background: #fff; border: 1px solid #dce6e0; }
 .portal-intro, .portal-panel { padding: clamp(1.25rem, 4vw, 3rem); }
 .portal-intro { background: #12382f; color: #ecf7ef; }
-.portal-intro h2 { font-size: clamp(1.7rem, 3vw, 2.7rem); line-height: 1.1; margin: 1rem 0; }
+.portal-intro h2 { font-size: clamp(1.4rem, 2.4vw, 1.9rem); line-height: 1.1; margin: 1rem 0; }
 .portal-intro p { color: #d0e7dc; }
-.portal-panel h1 { font-size: clamp(1.8rem, 4vw, 2.6rem); margin: 0; }
+.portal-panel h1 { font-size: var(--text-title); margin: 0; }
 .portal-panel form { display: grid; gap: 1rem; margin-top: 1.5rem; }
 .portal-password { display: flex; align-items: center; gap: .5rem; }
 .portal-password input { flex: 1; min-width: 0; }
@@ -27,13 +27,13 @@
 .portal-divider::after, .portal-divider::before { content: ""; flex: 1; border-top: 1px solid #dce6e0; }
 
 .portal-dashboard-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 1rem; }
-.portal-dashboard-header h1 { margin: 0; font-size: clamp(1.6rem, 4vw, 2.35rem); }
+.portal-dashboard-header h1 { margin: 0; font-size: var(--text-title); }
 .portal-summary { padding: clamp(1rem, 3vw, 1.75rem); background: #fff; border: 1px solid #dce6e0; border-radius: 1rem; min-width: 0; }
 .portal-summary h2 { margin: 0 0 1rem; }
 .portal-summary-note { color: #41584e; margin: -.4rem 0 1rem; }
 .portal-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); gap: .75rem; }
 .portal-metric { display: grid; gap: .2rem; padding: 1rem; background: #eef6f0; border-radius: .7rem; color: #183c32; }
-.portal-metric strong { font-size: 2rem; line-height: 1.15; font-variant-numeric: tabular-nums; }
+.portal-metric strong { font-size: var(--text-metric); line-height: 1.2; font-variant-numeric: tabular-nums; }
 .portal-metric small { color: #41584e; }
 .portal-table-scroll { overflow-x: auto; }
 .portal-income-legend, .portal-income-chart { --cad-bar: #236b54; --usd-bar: #365c9d; }
