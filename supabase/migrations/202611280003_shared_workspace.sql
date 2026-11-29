@@ -52,7 +52,11 @@ begin
   end loop;
 
   perform pg_advisory_xact_lock(hashtextextended(target::text, 1));
-  current_revision := (public.load_manager_workspace(target) ->> 'revision')::bigint;
+  select w.revision into current_revision from private.manager_workspaces w where w.portfolio_id = target;
+  if current_revision is null and exists (select 1 from public.properties p where p.portfolio_id = target) then
+    raise exception 'Existing records require migration before activating the manager workspace';
+  end if;
+  current_revision := coalesce(current_revision, 0);
   if expected_revision is distinct from current_revision then
     raise exception 'Refresh the workspace before saving again' using errcode = '40001';
   end if;
