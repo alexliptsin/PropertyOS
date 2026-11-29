@@ -468,7 +468,8 @@ function dashboard() {
     ["Outstanding invoices", net, "ledger"], ["Open requests", open.length, "maintenance"]];
   const upcoming = fixedTermsEnding(active, 60).sort((a, b) => a.end.localeCompare(b.end));
   return heading("Portfolio overview", "See occupancy, balances, and work that needs attention.",
-    '<button data-add="properties">Add property</button><button data-add="ledger" data-entry="Expense">Record expense</button>') +
+    sharedWorkspace ? '<a class="dashboard-button" href="/portal.html">Dashboard</a>' :
+      '<button data-add="properties">Add property</button><button data-add="ledger" data-entry="Expense">Record expense</button>') +
     '<div class="metrics">' + metrics.map(([name, value, page]) => '<a class="card metric overview-metric" href="#' + page +
       '"><span>' + escape(name) + '</span><strong>' + escape(value) + '</strong></a>').join("") + '</div>' +
     '<div class="overview-sections"><div class="grid">' + occupancyCard("Units", "Unit", active) + occupancyCard("Rooms", "Room", active) + '</div>' +

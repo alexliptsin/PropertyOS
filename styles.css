@@ -167,3 +167,6 @@ label.setup-choice { display: flex; align-items: flex-start; gap: 8px; padding: 
   .table { padding: 0; }
 }
 .card.property-card { padding: 0; }
+
+.dashboard-button { display: inline-flex; align-items: center; padding: 9px 14px; border: 1px solid transparent; border-radius: 8px; background: var(--green); color: white; font-weight: 650; text-decoration: none; }
+.dashboard-button:hover { background: #21463d; }
