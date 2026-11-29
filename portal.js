@@ -140,37 +140,47 @@ function managerDashboard(properties, spaces, leases, workspaces, composite, mon
   }
   const year = Number(asOf.slice(0, 4));
   const monthFormat = new Intl.DateTimeFormat("en-CA", { month: "short", timeZone: "UTC" });
-  section.append(element("p", year + " · Income after refunds, excluding deposits held.", "portal-summary-note"));
-  for (const [currency, months] of totals) {
-    const heading = element("h3", money(months.reduce((sum, amount) => sum + amount, 0), currency) + " year to date");
-    section.append(heading);
-    const scroll = element("div", undefined, "portal-table-scroll");
-    scroll.tabIndex = 0;
-    scroll.setAttribute("role", "region");
-    scroll.setAttribute("aria-label", currency + " monthly income");
-    const chart = element("ol", undefined, "portal-income-chart");
-    const currencyFormat = new Intl.NumberFormat("en-CA", { style: "currency", currency });
-    const low = Math.min(0, ...months);
-    const high = Math.max(0, ...months);
-    const span = high - low || 1;
-    const zero = -100 * low / span;
-    months.forEach((amount, month) => {
-      const column = element("li");
-      const plot = element("div", undefined, "portal-income-plot");
-      plot.setAttribute("aria-hidden", "true");
-      plot.style.setProperty("--zero", zero + "%");
+  section.append(element("p", year + " · Income after refunds, excluding deposits held. Amounts are in their original currencies.", "portal-summary-note"));
+  const series = ["CAD", "USD"].map(currency => ({
+    currency, months: totals.get(currency) ?? Array(12).fill(0)
+  }));
+  const legend = element("ul", undefined, "portal-income-legend");
+  for (const { currency, months } of series) {
+    const item = element("li", money(months.reduce((sum, amount) => sum + amount, 0), currency) + " year to date");
+    item.dataset.currency = currency;
+    legend.append(item);
+  }
+  section.append(legend);
+  const scroll = element("div", undefined, "portal-table-scroll");
+  scroll.tabIndex = 0;
+  scroll.setAttribute("role", "region");
+  scroll.setAttribute("aria-label", "CAD and USD monthly income");
+  const chart = element("ol", undefined, "portal-income-chart");
+  const amounts = series.flatMap(({ months }) => months);
+  const low = Math.min(0, ...amounts);
+  const high = Math.max(0, ...amounts);
+  const span = high - low || 1;
+  const zero = -100 * low / span;
+  for (let month = 0; month < 12; month++) {
+    const column = element("li");
+    const plot = element("div", undefined, "portal-income-plot");
+    plot.setAttribute("aria-hidden", "true");
+    plot.style.setProperty("--zero", zero + "%");
+    const name = monthFormat.format(Date.UTC(year, month, 1));
+    column.append(plot, element("span", name));
+    for (const { currency, months } of series) {
+      const amount = months[month];
       const bar = element("span", undefined, amount < 0 ? "portal-income-negative" : "");
+      bar.dataset.currency = currency;
       bar.style.bottom = (zero + Math.min(0, 100 * amount / span)) + "%";
       bar.style.height = Math.abs(100 * amount / span) + "%";
       plot.append(bar);
-      const name = monthFormat.format(Date.UTC(year, month, 1));
-      const value = currencyFormat.format(amount / 100);
-      column.append(plot, element("span", name), element("strong", value));
-      chart.append(column);
-    });
-    scroll.append(chart);
-    section.append(scroll);
+      column.append(element("strong", money(amount, currency)));
+    }
+    chart.append(column);
   }
+  scroll.append(chart);
+  section.append(scroll);
   return [overview, section];
 }
 
