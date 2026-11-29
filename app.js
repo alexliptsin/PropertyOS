@@ -141,7 +141,12 @@ const isDeposit = entry => depositTypes.includes(entry.type);
 const depositCents = entry => Math.round(Number(entry.amount) * 100);
 const sameDepositAccount = (a, b) => a.lease === b.lease && (a.billedTenant || "") === (b.billedTenant || "");
 const propertyFor = spaceId => find("properties", find("spaces", spaceId)?.property);
-const money = (value, currency) => new Intl.NumberFormat("en-CA", { style: "currency", currency, currencyDisplay: "code" }).format(value);
+const moneyFormats = new Map();
+const money = (value, currency) => {
+  if (!moneyFormats.has(currency)) moneyFormats.set(currency,
+    new Intl.NumberFormat("en-CA", { style: "currency", currency, currencyDisplay: "code" }));
+  return moneyFormats.get(currency).format(value);
+};
 const defaultRollover = space => propertyFor(space)?.jurisdiction === "CA-ON";
 const rollsOver = lease => Boolean(lease.end && (lease.convertToMonthly ?? defaultRollover(lease.space)));
 const occupancyEnd = lease => lease.tenancyEnd || (rollsOver(lease) ? "" : lease.end);
@@ -367,11 +372,12 @@ function paymentTotal(entries) {
   return entries.reduce((sum, entry) => sum - ledgerCents(entry), 0);
 }
 
-function invoiceBalance(invoice) {
+function invoiceBalance(invoice, entries = data.ledger) {
   if (invoice.voidedOn) return { paid: 0, refunded: 0, remaining: 0, status: "Void", overdue: false };
   const total = ledgerCents(invoice);
-  const paid = paymentTotal(invoicePayments(invoice.id, today));
-  const refunded = data.ledger.filter(entry => entry.type === "Refund" && entry.invoiceId === invoice.id && entry.date <= today)
+  const paid = paymentTotal(entries.filter(entry => (entry.type === "Payment" || entry.type === depositApplied) &&
+    entry.invoiceId === invoice.id && entry.date <= today));
+  const refunded = entries.filter(entry => entry.type === "Refund" && entry.invoiceId === invoice.id && entry.date <= today)
     .reduce((sum, entry) => sum + ledgerCents(entry), 0);
   return { paid, refunded, remaining: total - paid, status: paid >= total ? (refunded >= paid ? "Refunded" : refunded ? "Partially refunded" : "Paid") :
     paid > 0 ? "Partially paid" : "Open", overdue: total > paid && invoice.date < today };
@@ -1147,21 +1153,29 @@ function filterFinancials() {
   const [from, to] = selectedTransactionDates("ledger");
   const totals = new Map();
   const entries = [];
+  const settlements = new Map();
+  for (const entry of data.ledger) {
+    if (!entry.invoiceId) continue;
+    if (!settlements.has(entry.invoiceId)) settlements.set(entry.invoiceId, []);
+    settlements.get(entry.invoiceId).push(entry);
+  }
   const heldEntries = new Map(depositActivity(data.ledger).map(entry => [entry.id, entry]));
   for (const original of data.ledger) {
     const entry = heldEntries.get(original.id) ?? original;
     if (type && !matchesTransactionType(entry, type)) continue;
     const date = entry.date;
     const building = ledgerProperty(entry);
-    const category = entry.invoice ? invoiceCategoryLabel(entry) :
-      entry.invoiceId ? invoiceCategoryLabel(find("ledger", entry.invoiceId) ?? {}) : isDeposit(entry) ? "Deposit" : "";
-    const searchable = [labelFor("leases", entry.lease), building?.name, labelFor("tenants", entry.billedTenant), entry.note, entry.reference, category,
-      find("ledger", entry.depositInvoiceId)?.reference, find("ledger", entry.invoiceId)?.reference].join(" ").toLowerCase();
-    if ((property && building?.id !== property) ||
-      (from && date < from) || (to && date > to) || !searchable.includes(search)) continue;
+    if ((property && building?.id !== property) || (from && date < from) || (to && date > to)) continue;
+    if (search) {
+      const category = entry.invoice ? invoiceCategoryLabel(entry) :
+        entry.invoiceId ? invoiceCategoryLabel(find("ledger", entry.invoiceId) ?? {}) : isDeposit(entry) ? "Deposit" : "";
+      const searchable = [labelFor("leases", entry.lease), building?.name, labelFor("tenants", entry.billedTenant), entry.note, entry.reference, category,
+        find("ledger", entry.depositInvoiceId)?.reference, find("ledger", entry.invoiceId)?.reference].join(" ").toLowerCase();
+      if (!searchable.includes(search)) continue;
+    }
+    const balance = entry.invoice ? invoiceBalance(entry, settlements.get(entry.id) ?? []) : null;
     if (status !== "All") {
       if (!entry.invoice) continue;
-      const balance = invoiceBalance(entry);
       if (status === "Overdue" ? !balance.overdue : balance.status !== status) continue;
     }
     if (matchesTransactionType(entry, type)) entries.push(entry);
@@ -1174,8 +1188,7 @@ function filterFinancials() {
       if (entry.type === "Expense") amounts.expenses += ledgerCents(entry);
       amounts.net = amounts.income - amounts.expenses;
     }
-    if (entry.invoice) {
-      const balance = invoiceBalance(entry);
+    if (balance) {
       amounts.remaining += balance.remaining;
       if (balance.overdue) amounts.overdue += balance.remaining;
     }
@@ -1187,7 +1200,31 @@ function filterFinancials() {
       escape(money(amounts[key] / 100, currency))).join("<br>") || "—") + '</strong></div>').join("");
   view.querySelector("#ledger-count").textContent = from && to && from > to ? "The from date must be on or before the to date." :
     entries.length ? entries.length + (entries.length === 1 ? " entry" : " entries") : "No matching entries.";
-  view.querySelector("#ledger-results").innerHTML = entries.length ? transactionTable(entries) : "";
+  const results = view.querySelector("#ledger-results");
+  entries.sort((a, b) => b.date.localeCompare(a.date));
+  const pageSize = 25;
+  const pageCount = Math.ceil(entries.length / pageSize);
+  function showPage(page) {
+    const start = page * pageSize;
+    results.innerHTML = entries.length ? transactionTable(entries.slice(start, start + pageSize)) : "";
+    if (pageCount <= 1) return;
+    results.insertAdjacentHTML("beforeend", '<nav class="transaction-statuses" aria-label="Transaction pages">' +
+      '<button type="button" class="secondary" data-ledger-previous>Previous</button>' +
+      '<span role="status">' + (start + 1) + '–' + Math.min(start + pageSize, entries.length) + ' of ' + entries.length + '</span>' +
+      '<button type="button" class="secondary" data-ledger-next>Next</button></nav>');
+    const previous = results.querySelector("[data-ledger-previous]");
+    const next = results.querySelector("[data-ledger-next]");
+    previous.disabled = page === 0;
+    next.disabled = page === pageCount - 1;
+    for (const [button, offset] of [[previous, -1], [next, 1]]) {
+      button.addEventListener("click", () => {
+        showPage(page + offset);
+        const replacement = results.querySelector(offset < 0 ? "[data-ledger-previous]" : "[data-ledger-next]");
+        (replacement.disabled ? results.querySelector("nav button:not(:disabled)") : replacement).focus();
+      });
+    }
+  }
+  showPage(0);
 }
 
 const scheduleFrequency = schedule => schedule.frequency || billingFrequencies[0];
