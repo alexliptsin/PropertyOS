@@ -36,6 +36,9 @@
 .tenant-invoice-dialog h2 { margin: 0; }
 .tenant-invoice-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: .75rem; }
 .tenant-invoice-fields dd { margin: .25rem 0 0; overflow-wrap: anywhere; }
+.tenant-invoice-fields input { width: 100%; min-width: 0; }
+.tenant-contact-actions { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: .5rem; }
+.tenant-contact + .tenant-contact-actions { margin-top: 1rem; }
 @media (max-width: 630px) { .portal-layout { grid-template-columns: 1fr; } }
 
 #social-sign-in { display: grid; gap: .55rem; margin-top: 1.25rem; }

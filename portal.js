@@ -95,6 +95,85 @@ function invoiceFields(fields, className) {
   return list;
 }
 
+function tenantContactCard(tenant) {
+  const fields = [
+    ["name", "Full name", "text"], ["email", "Email", "email"], ["phone", "Phone", "tel"],
+    ["alternateEmail", "Alternate email", "email"], ["alternatePhone", "Alternate phone", "tel"],
+    ["emergency", "Emergency contact", "text"], ["forwardingAddress", "Forwarding address", "text"]
+  ];
+  const card = invoiceElement("section", null, "card");
+  const content = invoiceElement("div");
+  const feedback = invoiceElement("p", "Loading contact details…");
+  feedback.setAttribute("role", "status");
+  card.append(invoiceElement("h2", "Contact details"), content, feedback);
+  let current;
+  const display = () => {
+    const edit = invoiceElement("button", "Edit contact details", "secondary");
+    edit.type = "button";
+    edit.addEventListener("click", openEditor);
+    const actions = invoiceElement("div", null, "tenant-contact-actions");
+    actions.append(edit);
+    content.replaceChildren(invoiceFields(fields.map(([key, label]) => [label, current[key] || "—"]), "tenant-contact"), actions);
+  };
+  async function load() {
+    try {
+      const response = await post("/rest/v1/rpc/my_tenant_contact", { target: tenant.portfolio_id });
+      if (!response.ok || !(current = await response.json())) throw new Error();
+      display();
+      feedback.textContent = "";
+    } catch {
+      feedback.textContent = "Contact details could not be loaded.";
+      const retry = invoiceElement("button", "Retry", "secondary");
+      retry.type = "button";
+      retry.addEventListener("click", load);
+      content.replaceChildren(retry);
+    }
+  }
+  function openEditor() {
+    const editor = invoiceElement("form", null, "tenant-invoice-fields");
+    for (const [key, label, type] of fields) {
+      const field = invoiceElement("label", label);
+      const input = invoiceElement("input");
+      Object.assign(input, { name: key, type, value: current[key], maxLength: 500, required: key === "name" });
+      if (key === "email") field.append(invoiceElement("small", "This is your contact email. Your sign-in email stays the same."));
+      field.append(input);
+      editor.append(field);
+    }
+    const actions = invoiceElement("div", null, "tenant-contact-actions");
+    const cancel = invoiceElement("button", "Cancel", "secondary");
+    cancel.type = "button";
+    const save = invoiceElement("button", "Save contact details");
+    save.type = "submit";
+    actions.append(cancel, save);
+    editor.append(actions);
+    cancel.addEventListener("click", () => { feedback.textContent = ""; display(); });
+    editor.addEventListener("submit", async event => {
+      event.preventDefault();
+      if (save.disabled) return;
+      const details = Object.fromEntries(new FormData(editor));
+      save.disabled = cancel.disabled = true;
+      feedback.textContent = "Saving contact details…";
+      try {
+        const response = await post("/rest/v1/rpc/save_my_tenant_contact", { target: tenant.portfolio_id, expected: current, details });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.code === "40001" ? "Contact details changed. Reopen My profile to load the latest details." :
+          result.code === "22023" ? "Enter a name and valid contact details." : "Contact details could not be saved.");
+        current = result;
+        display();
+        feedback.textContent = "Contact details saved.";
+      } catch (error) {
+        feedback.textContent = error.message;
+      } finally {
+        save.disabled = cancel.disabled = false;
+      }
+    });
+    content.replaceChildren(editor);
+    editor.elements.name.focus();
+  }
+  load();
+  return card;
+}
+
 function section(id, title, lines, emptyMessage = "No records available.") {
   const card = document.createElement("section");
   card.id = id;
@@ -474,12 +553,7 @@ async function showWorkspace(welcome = false) {
       ["maintenance", ["Maintenance requests", () => [
         section("tenant-maintenance", "Maintenance requests", [], "Contact your property manager to submit or check a maintenance request.")
       ]]],
-      ["profile", ["My profile", () => tenants.map(tenant => {
-        const card = invoiceElement("section", null, "card tenant-invoice-card");
-        card.append(invoiceElement("h2", "Contact details"),
-          invoiceFields([["Name", tenant.name], ["Email", tenant.email]], "tenant-invoice-fields"));
-        return card;
-      })]]
+      ["profile", ["My profile", () => tenants.map(tenantContactCard)]]
     ]);
     const renderView = () => {
       const [heading, render] = pages.get(currentView);
