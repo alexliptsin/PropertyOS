@@ -1397,10 +1397,11 @@ function filterSchedules() {
   const rows = data.schedules.map(schedule => {
     const lease = find("leases", schedule.lease);
     const space = find("spaces", lease?.space);
+    const tenants = schedule.billedTenant ? [schedule.billedTenant] : lease ? leaseTenantIds(lease) : [];
     return { schedule, property: space?.property,
       unit: space?.unit || (space?.type !== "Room" ? space?.id : undefined),
       room: space?.type === "Room" ? space.id : undefined,
-      tenants: [...(lease ? leaseTenantIds(lease) : []), schedule.billedTenant].filter(Boolean) };
+      tenants };
   }).filter(row => scope ? row.property === scope.id : matchesFinancialProperty(find("properties", row.property)));
 
   const options = (field, rows, fieldName, allLabel, labelForValue, extras = []) => {
