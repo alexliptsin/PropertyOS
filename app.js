@@ -17,6 +17,7 @@ const localDate = (offset = 0) => {
 };
 const today = localDate();
 const invoiceDate = entry => entry.issueDate || entry.date;
+const transactionDate = entry => entry.invoice ? invoiceDate(entry) : entry.date;
 const sample = {
   properties: [
     { id: "maple", name: "Maple House", address: "10 Maple Lane", location: "Ottawa", postal: "K1A 0A1", propertyType: "Townhouse", jurisdiction: "CA-ON", currency: "CAD" },
@@ -1014,8 +1015,10 @@ function filterTenantHistory() {
   const [from, to] = selectedTransactionDates("tenant-history");
   const type = view.querySelector("#tenant-history-type").value;
   const invalid = from && to && from > to;
-  const entries = transactions.filter(entry => matchesTransactionType(entry, type) &&
-    (!from || entry.date >= from) && (!to || entry.date <= to));
+  const entries = transactions.filter(entry => {
+    const date = transactionDate(entry);
+    return matchesTransactionType(entry, type) && (!from || date >= from) && (!to || date <= to);
+  });
   view.querySelector("#tenant-history-message").textContent = invalid ? "The from date must be on or before the to date." :
     entries.length ? "" : transactions.length ? "No matching transactions." : "No transactions recorded.";
   paginateTable(view.querySelector("#tenant-history-results"), newestTransactions(entries), transactionTable);
@@ -1058,13 +1061,13 @@ function financialsPage() {
     '</div><p class="muted financials-summary">Summary for the selected date range, location, property, and currency.</p><div class="metrics lease-metrics ledger-metrics" id="ledger-totals"></div><p class="muted lease-count" id="ledger-count" role="status"></p><div id="ledger-results"></div></div>';
 }
 
-const newestTransactions = entries => [...entries].sort((a, b) => b.date.localeCompare(a.date));
+const newestTransactions = entries => [...entries].sort((a, b) => transactionDate(b).localeCompare(transactionDate(a)));
 
 function transactionTable(entries) {
   const deposits = depositActivity(data.ledger);
   let month = "";
   return '<div class="card table transaction-table" tabindex="0" role="region" aria-label="Transactions"><table><thead><tr>' +
-    ["Status", "Due / entry date", "Category", "Rental space", "Contact", "Total", "Balance", "Actions"]
+    ["Status", "Invoice / entry date", "Category", "Rental space", "Contact", "Total", "Balance", "Actions"]
       .map(label => '<th scope="col">' + label + '</th>').join("") +
     '</tr></thead><tbody>' + entries.map(invoice => {
       const lease = find("leases", invoice.lease);
@@ -1072,7 +1075,8 @@ function transactionTable(entries) {
       const balance = invoice.invoice ? invoiceBalance(invoice) : null;
       const display = cents => escape(currency ? money(cents / 100, currency) : (cents / 100).toFixed(2));
       const url = recordLink("ledger", invoice.id);
-      const dateMonth = invoice.date.slice(0, 7);
+      const date = transactionDate(invoice);
+      const dateMonth = date.slice(0, 7);
       const monthHeader = month === dateMonth ? "" : '<tr class="transaction-month"><th colspan="8" scope="row">' +
         escape(new Date(dateMonth + "-02T12:00:00").toLocaleDateString("en-CA", { month: "long", year: "numeric" })) + '</th></tr>';
       month = dateMonth;
@@ -1083,7 +1087,8 @@ function transactionTable(entries) {
       const statusClass = balance?.overdue ? "overdue" : balance?.status === "Paid" ? "paid" : "pending";
       return monthHeader + '<tr data-row-link="' + escape(url) + '"><td>' +
         (balance ? '<span class="transaction-status ' + statusClass + '">' + invoiceStatusText(balance) + '</span>' : "Recorded") +
-        '</td><td class="transaction-date">' + escape(invoice.date) + '</td><td>' + escape(category) +
+        '</td><td class="transaction-date">' + escape(date) +
+        (invoice.invoice ? '<small>Due ' + escape(invoice.date) + '</small>' : "") + '</td><td>' + escape(category) +
         '<small>' + recordAnchor(url, label) + (invoice.note ? ' · ' + escape(invoice.note) : "") + '</small>' +
         (!invoice.invoice && (invoice.reference || invoice.invoiceId || invoice.depositInvoiceId) ?
           '<small>' + recordCell("ledger", invoice, { key: "reference" }) + '</small>' : "") + '</td><td>' +
@@ -1256,7 +1261,7 @@ function filterFinancials() {
   const heldEntries = new Map(depositActivity(data.ledger).map(entry => [entry.id, entry]));
   for (const original of data.ledger) {
     const entry = heldEntries.get(original.id) ?? original;
-    const date = entry.date;
+    const date = transactionDate(entry);
     const building = ledgerProperty(entry);
     if ((!scope && !matchesFinancialProperty(building)) || (property && building?.id !== property) || (from && date < from) || (to && date > to)) continue;
     const balance = entry.invoice ? invoiceBalance(entry) : null;
