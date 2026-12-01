@@ -17,6 +17,7 @@ const callback = location.origin + location.pathname;
 const verifierKey = "propertyos.preview.pkce";
 const tenantOnly = document.body.hasAttribute("data-tenant-only");
 const managerSessionKey = "propertyos.preview.manager";
+const tenantSessionKey = "propertyos.tenant.session";
 let creating = false;
 let config;
 let accessToken;
@@ -529,11 +530,56 @@ function post(path, body) {
   return request(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 }
 
-async function connectSession(response) {
+function saveTenantSession(session) {
+  if (!tenantOnly) return;
+  const { access_token, refresh_token, expires_at, expires_in } = session;
+  const expiresAt = Number(expires_at) || Math.floor(Date.now() / 1000) + Number(expires_in || 0);
+  sessionStorage.setItem(tenantSessionKey, JSON.stringify({ access_token, refresh_token, expires_at: expiresAt }));
+}
+
+async function restoreTenantSession() {
+  const raw = sessionStorage.getItem(tenantSessionKey);
+  if (!raw) return;
+  let session;
+  try {
+    session = JSON.parse(raw);
+  } catch {
+    sessionStorage.removeItem(tenantSessionKey);
+    return;
+  }
+  if (!session?.access_token) {
+    sessionStorage.removeItem(tenantSessionKey);
+    return;
+  }
+  if (session.expires_at > Math.floor(Date.now() / 1000) + 30) {
+    accessToken = session.access_token;
+    const result = await request("/auth/v1/user");
+    if (result.ok) {
+      await showWorkspace();
+      return;
+    }
+    accessToken = undefined;
+    if (result.status !== 401 && result.status !== 403) throw new Error("Your session could not be checked. Refresh to try again.");
+  }
+  if (session.refresh_token) {
+    const result = await post("/auth/v1/token?grant_type=refresh_token", { refresh_token: session.refresh_token });
+    if (result.ok) {
+      await connectSession(result, true);
+      return;
+    }
+    if (![400, 401, 403].includes(result.status)) throw new Error("Your session could not be renewed. Refresh to try again.");
+  }
+  sessionStorage.removeItem(tenantSessionKey);
+  throw new Error("Your session expired. Sign in to continue.");
+}
+
+async function connectSession(response, restoring = false) {
   const session = await response.json();
   if (!session.access_token) throw new Error("Sign-in could not be completed.");
   accessToken = session.access_token;
+  if (restoring) saveTenantSession(session);
   await showWorkspace();
+  if (!restoring) saveTenantSession(session);
 }
 
 form.addEventListener("submit", async event => {
@@ -556,6 +602,8 @@ form.addEventListener("submit", async event => {
       accountMode(false);
       try {
         await showWorkspace(true);
+        saveTenantSession({ access_token: accessToken, refresh_token: authFragment.get("refresh_token"),
+          expires_at: authFragment.get("expires_at"), expires_in: authFragment.get("expires_in") });
       } catch {
         mode.hidden = social.hidden = tenantOnly;
         throw new Error("Your account is ready. Sign in to open your tenant portal.");
@@ -602,6 +650,7 @@ portfolioForm.addEventListener("submit", async event => {
 
 signOut.addEventListener("click", async () => {
   sessionStorage.removeItem(managerSessionKey);
+  sessionStorage.removeItem(tenantSessionKey);
   const token = accessToken;
   accessToken = undefined;
   records.replaceChildren();
@@ -666,6 +715,7 @@ fetch("/api/portal-config", { cache: "no-store" })
       if (code || callbackError) sessionStorage.removeItem(verifierKey);
       if (callbackError) throw new Error("The sign-in link could not be used. Please try again.");
       if (invitationToken) {
+        sessionStorage.removeItem(tenantSessionKey);
         accessToken = invitationToken;
         const result = await request("/auth/v1/user");
         if (!result.ok) throw new Error("This invitation is invalid or expired.");
@@ -690,7 +740,9 @@ fetch("/api/portal-config", { cache: "no-store" })
         await connectSession(result);
       } else if (confirmation) {
         status.textContent = "Email confirmed. Sign in to continue.";
-      } else if (!tenantOnly) {
+      } else if (tenantOnly) {
+        await restoreTenantSession();
+      } else {
         const session = JSON.parse(sessionStorage.getItem(managerSessionKey) || "null");
         if (session?.token && session.portfolio) {
           accessToken = session.token;
