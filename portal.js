@@ -54,15 +54,22 @@ async function invoiceRows() {
   }
 }
 
-function section(title, lines) {
+function section(id, title, lines, emptyMessage = "No records available.") {
   const card = document.createElement("section");
+  card.id = id;
   card.className = "card";
   card.style.padding = "1.25rem";
   const heading = document.createElement("h2");
   heading.textContent = title;
   card.append(heading);
+  if (!lines.length) {
+    const empty = document.createElement("p");
+    empty.textContent = emptyMessage;
+    card.append(empty);
+    return card;
+  }
   const list = document.createElement("ul");
-  for (const line of lines.length ? lines : ["No records available."]) {
+  for (const line of lines) {
     const item = document.createElement("li");
     item.textContent = line;
     list.append(item);
@@ -214,7 +221,7 @@ function managerDashboard(properties, spaces, leases, workspaces, composite, mon
   return [overview, section];
 }
 
-async function showWorkspace() {
+async function showWorkspace(welcome = false) {
   const portfolioResponse = await request("/rest/v1/portfolios?select=id&order=id");
   if (!portfolioResponse.ok) throw new Error("Workspace access could not be checked.");
   const portfolios = await portfolioResponse.json();
@@ -278,6 +285,13 @@ async function showWorkspace() {
     renderDashboard();
     records.replaceChildren(filters, dashboard);
   } else {
+    const title = document.createElement("h1");
+    title.id = "tenant-portal-heading";
+    title.textContent = welcome ? "Welcome to your tenant portal" : "Tenant portal";
+    const navigation = document.createElement("nav");
+    navigation.className = "tenant-portal-nav";
+    navigation.setAttribute("aria-label", "Rental records");
+    navigation.innerHTML = '<a href="#my-rental">My rental</a><a href="#my-leases">My leases</a><a href="#my-invoices">My invoices</a>';
     const filters = document.createElement("div");
     filters.className = "portfolio-filters";
     filters.innerHTML = '<label>Currency<select><option value="">Both</option><option>CAD</option><option>USD</option></select></label>';
@@ -286,11 +300,11 @@ async function showWorkspace() {
     rental.className = "portal-filtered-dashboard";
     const matches = code => !currency.value || currency.value === code;
     const renderRental = () => rental.replaceChildren(
-    section("My rental", spaces.filter(space => matches(propertyIndex.get(composite(space, space.property_id))?.currency)).map(space => {
+    section("my-rental", "My rental", spaces.filter(space => matches(propertyIndex.get(composite(space, space.property_id))?.currency)).map(space => {
       const property = propertyIndex.get(composite(space, space.property_id));
       return [property?.name, property?.address, space.name].filter(Boolean).join(" · ");
     })),
-    section("My leases", leases.flatMap(lease => {
+    section("my-leases", "My leases", leases.flatMap(lease => {
       const space = spaceIndex.get(composite(lease, lease.space_id));
       const property = space && propertyIndex.get(composite(space, space.property_id));
       if (!matches(property?.currency || "CAD")) return [];
@@ -298,18 +312,19 @@ async function showWorkspace() {
         lease.fixed_end_date && "Fixed term ends " + lease.fixed_end_date,
         money(lease.rent_cents, property?.currency || "CAD"), label[lease.billing_frequency]].filter(Boolean).join(" · ")];
     })),
-    section("My invoices", invoices.filter(invoice => matches(invoice.currency)).map(invoiceLine))
+    section("my-invoices", "My invoices", invoices.filter(invoice => matches(invoice.currency)).map(invoiceLine),
+      currency.value ? `No invoices available in ${currency.value}.` : "No invoices are available for this account yet.")
     );
     currency.addEventListener("change", renderRental);
     renderRental();
-    records.replaceChildren(filters, rental);
+    records.replaceChildren(title, navigation, filters, rental);
   }
   subtitle.textContent = manager ? "Manager preview" : needsPortfolio ? "Set up your portfolio" : "Tenant portal";
   description.hidden = mode.hidden = social.hidden = true;
   portfolioForm.hidden = !needsPortfolio;
+  document.querySelector(".portal-layout").hidden = !needsPortfolio;
   if (needsPortfolio) records.replaceChildren();
   if (manager) {
-    document.querySelector(".portal-layout").hidden = true;
     const openWorkspace = document.createElement("button");
     openWorkspace.type = "button";
     openWorkspace.textContent = "Open manager workspace";
@@ -388,8 +403,7 @@ form.addEventListener("submit", async event => {
       form.elements.email.readOnly = false;
       accountMode(false);
       try {
-        await showWorkspace();
-        status.textContent = "Welcome to your tenant portal.";
+        await showWorkspace(true);
       } catch {
         mode.hidden = social.hidden = tenantOnly;
         throw new Error("Your account is ready. Sign in to open your tenant portal.");
