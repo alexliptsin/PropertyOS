@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
-<title>PropertyOS account</title>
+<title>PropertyOS tenant portal</title>
 <link rel="stylesheet" href="/styles.css">
 <link rel="stylesheet" href="/portal.css">
 <script src="/portal.js" defer></script>
@@ -12,16 +12,16 @@
 <body class="portal">
 <header class="portal-header">
   <a class="portal-brand" href="/portal.html"><span aria-hidden="true">PO</span> PropertyOS</a>
-  <button id="account-mode" type="button" class="secondary">Create account</button>
+  <button id="account-mode" type="button" class="secondary" hidden>Create account</button>
   <button id="sign-out" type="button" class="secondary" hidden>Sign out</button>
 </header>
 <main class="portal-main">
   <div class="portal-layout">
-    <aside class="portal-intro"><p>Property management</p><h2>Your rental workspace</h2><p>Access your portfolio or view your rental records.</p></aside>
+    <aside class="portal-intro"><p>Property management</p><h2>Your rental workspace</h2><p>Sign in to view your rental records.</p></aside>
     <div class="portal-panel">
       <h1 id="portal-subtitle">Sign in</h1>
       <p id="auth-description">Use the email and password for your PropertyOS account.</p>
-      <div id="social-sign-in" aria-label="Social sign-in">
+      <div id="social-sign-in" aria-label="Social sign-in" hidden>
         <button type="button" class="secondary" data-provider="google" disabled><span aria-hidden="true">G</span> Continue with Google</button>
         <button type="button" class="secondary" data-provider="apple" disabled><span aria-hidden="true">●</span> Continue with Apple</button>
         <button type="button" class="secondary" data-provider="facebook" disabled><span aria-hidden="true">f</span> Continue with Facebook</button>

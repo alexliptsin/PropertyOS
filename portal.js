@@ -217,7 +217,8 @@ async function showWorkspace() {
   const portfolioResponse = await request("/rest/v1/portfolios?select=id&order=id");
   if (!portfolioResponse.ok) throw new Error("Workspace access could not be checked.");
   const portfolios = await portfolioResponse.json();
-  const manager = portfolios.length > 0;
+  if (portfolios.length) throw new Error("Use the protected manager workspace to sign in with a manager account.");
+  const manager = false;
   const [properties, spaces, leases, invoices, tenants, workspaces] = await Promise.all([
     rows("properties", "portfolio_id,id,name,address,currency"),
     rows("spaces", "portfolio_id,id,property_id,name,kind"),
@@ -230,7 +231,8 @@ async function showWorkspace() {
       return { ...((await response.json()).workspace), portfolioId: portfolio.id };
     })).catch(() => null) : null
   ]);
-  const needsPortfolio = !manager && tenants.length === 0;
+  if (!tenants.length) throw new Error("Use the invitation from your property manager to activate your tenant account.");
+  const needsPortfolio = false;
   const composite = (row, id = row.id) => row.portfolio_id + ":" + id;
   const propertyIndex = new Map(properties.map(property => [composite(property), property]));
   const spaceIndex = new Map(spaces.map(space => [composite(space), space]));
@@ -387,7 +389,7 @@ form.addEventListener("submit", async event => {
       accountMode(false);
       status.textContent = "Password saved. Sign in with " + email + " to open your tenant portal.";
       accessToken = undefined;
-      mode.hidden = social.hidden = false;
+      mode.hidden = social.hidden = true;
       return;
     }
     const path = creating ? "/auth/v1/signup?redirect_to=" + encodeURIComponent(callback) : "/auth/v1/token?grant_type=password";
@@ -439,7 +441,8 @@ signOut.addEventListener("click", async () => {
   signOut.hidden = true;
   portfolioForm.hidden = true;
   portfolioForm.reset();
-  mode.hidden = social.hidden = description.hidden = false;
+  mode.hidden = social.hidden = true;
+  description.hidden = false;
   accountMode(false);
   status.textContent = "Signed out.";
   try {
