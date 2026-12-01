@@ -9,7 +9,7 @@ module.exports = async function handler(request, response) {
   const adminKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
   const portal = process.env.PROPERTYOS_TENANT_PORTAL_URL;
   if (process.env.VERCEL_ENV !== "preview" || !/^https:\/\/[a-z0-9]+\.supabase\.co$/.test(url) ||
-      !key || !adminKey || !/^https:\/\/[a-z0-9.-]+\/portal\.html$/.test(portal || "")) {
+      !key || !adminKey || !/^https:\/\/[a-z0-9.-]+\/(?:tenant\/)?portal\.html$/.test(portal || "")) {
     return response.status(503).json({ error: "Portal invitation email has not been configured." });
   }
   const authorization = request.headers.authorization;
