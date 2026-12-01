@@ -95,6 +95,98 @@ function invoiceFields(fields, className) {
   return list;
 }
 
+function maintenancePage(tenants, rentals, spaceName) {
+  const page = invoiceElement("section");
+  const actions = invoiceElement("div", null, "tenant-contact-actions");
+  const add = invoiceElement("button", "Add request");
+  const refresh = invoiceElement("button", "Refresh", "secondary");
+  add.type = refresh.type = "button";
+  add.disabled = !rentals.length;
+  actions.append(add, refresh);
+  const feedback = invoiceElement("p");
+  feedback.setAttribute("role", "status");
+  const results = invoiceElement("div");
+  const dialog = invoiceElement("dialog");
+  dialog.setAttribute("aria-label", "Add maintenance request");
+  page.append(actions, feedback, results, dialog);
+  async function load(message = "") {
+    refresh.disabled = true;
+    feedback.textContent = "Loading maintenance requests…";
+    try {
+      const entries = await Promise.all(tenants.map(async ({ portfolio_id }) => {
+        const response = await post("/rest/v1/rpc/my_maintenance_requests", { target: portfolio_id });
+        if (!response.ok) throw new Error();
+        return (await response.json()).map(item => ({ ...item, portfolio_id }));
+      }));
+      const rows = entries.flat();
+      const { frame, body } = invoiceTable(["Issue", "Unit or room", "Category", "Priority", "Status"], "Maintenance requests");
+      for (const item of rows) {
+        const row = body.insertRow();
+        const issue = row.insertCell();
+        issue.append(invoiceElement("strong", item.name));
+        if (item.description) issue.append(invoiceElement("small", item.description));
+        for (const value of [spaceName(item.portfolio_id, item.space), item.category, item.priority]) {
+          row.insertCell().textContent = value || "—";
+        }
+        row.insertCell().append(invoiceElement("span", item.status || "Open", "transaction-status"));
+      }
+      frame.classList.add("card");
+      results.replaceChildren(rows.length ? frame : invoiceElement("p", "No maintenance requests yet.", "card muted"));
+      feedback.textContent = message || (!rentals.length ? "A current or scheduled lease is needed to add a request." : "");
+    } catch {
+      feedback.textContent = "Maintenance requests could not be loaded. Try Refresh.";
+    } finally {
+      refresh.disabled = false;
+    }
+  }
+  add.addEventListener("click", () => {
+    const requestId = crypto.randomUUID();
+    const editor = invoiceElement("form", null, "tenant-invoice-fields");
+    editor.innerHTML = '<label>Issue<input name="issue" required maxlength="200"></label>' +
+      '<label>Unit or room<select name="rental" required></select></label>' +
+      '<label>Category<select name="category"><option>General</option><option>Plumbing</option><option>Electrical</option><option>HVAC</option><option>Appliance</option></select></label>' +
+      '<label>Priority<select name="priority"><option>Medium</option><option>Low</option><option>High</option><option>Emergency</option></select></label>' +
+      '<label class="tenant-contact-actions">Description<textarea name="description" maxlength="4000" rows="4"></textarea></label>' +
+      '<div class="tenant-contact-actions"><button type="button" class="secondary">Cancel</button><button type="submit">Save request</button></div>';
+    rentals.forEach((rental, index) => editor.elements.rental.add(new Option(spaceName(rental.portfolio_id, rental.id), index)));
+    const [cancel, save] = editor.querySelectorAll("button");
+    const error = invoiceElement("p");
+    error.setAttribute("role", "status");
+    cancel.addEventListener("click", () => dialog.close());
+    dialog.oncancel = event => { if (save.disabled) event.preventDefault(); };
+    editor.addEventListener("submit", async event => {
+      event.preventDefault();
+      if (save.disabled) return;
+      const { rental, ...details } = Object.fromEntries(new FormData(editor));
+      const space = rentals[Number(rental)];
+      save.disabled = cancel.disabled = true;
+      error.textContent = "Saving request…";
+      try {
+        const response = await post("/rest/v1/rpc/create_my_maintenance_request", {
+          target: space.portfolio_id, request_id: requestId, rental_space: space.id, ...details
+        });
+        if (!response.ok) {
+          const result = await response.json().catch(() => ({}));
+          error.textContent = result.code === "42501" ? "This rental is no longer available for requests. Reopen Maintenance requests to refresh your rentals." :
+            result.code === "22023" ? "Enter an issue and valid request details." : "The request could not be saved. Try again.";
+          return;
+        }
+        dialog.close();
+        await load("Request submitted.");
+      } catch {
+        error.textContent = "The request could not be confirmed. Try again.";
+      } finally {
+        save.disabled = cancel.disabled = false;
+      }
+    });
+    dialog.replaceChildren(invoiceElement("h2", "Add maintenance request"), editor, error);
+    dialog.showModal();
+  });
+  refresh.addEventListener("click", () => load());
+  load();
+  return page;
+}
+
 function tenantContactCard(tenant) {
   const fields = [
     ["name", "Full name", "text"], ["email", "Email", "email"], ["phone", "Phone", "tel"],
@@ -550,9 +642,15 @@ async function showWorkspace(welcome = false) {
       ]]],
       ["leases", ["Leases", () => [renderLeases()]]],
       ["financials", ["Financials", () => [renderInvoices(), renderTransactions()]]],
-      ["maintenance", ["Maintenance requests", () => [
-        section("tenant-maintenance", "Maintenance requests", [], "Contact your property manager to submit or check a maintenance request.")
-      ]]],
+      ["maintenance", ["Maintenance requests", () => {
+        const eligible = new Set(leases.filter(lease => !lease.confirmed_end_date || lease.confirmed_end_date >= asOf)
+          .map(lease => composite(lease, lease.space_id)));
+        return [maintenancePage(tenants, spaces.filter(space => eligible.has(composite(space))), (portfolio_id, id) => {
+          const space = spaceIndex.get(composite({ portfolio_id }, id));
+          const property = space && propertyIndex.get(composite(space, space.property_id));
+          return [property?.name, space?.name].filter(Boolean).join(" · ") || "—";
+        })];
+      }]],
       ["profile", ["My profile", () => tenants.map(tenantContactCard)]]
     ]);
     const renderView = () => {

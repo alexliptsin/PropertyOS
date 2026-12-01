@@ -2902,7 +2902,7 @@ form.addEventListener("submit", async event => {
   const previousInvoice = editing.invoice && id ? find(key, id) : null;
   const record = editing.invoice && !id ? invoiceEntry(values.lease, values.date, values.amount, values.note, values.billedTenant,
     undefined, values.issueDate, values.category, values.customCategory) :
-    { ...(key === "spaces" ? find(key, id) : previousInvoice), ...values, id: id ?? crypto.randomUUID() };
+    { ...(["spaces", "maintenance"].includes(key) ? find(key, id) : previousInvoice), ...values, id: id ?? crypto.randomUUID() };
   if (id && ["leases", "schedules"].includes(key)) record.rentChanges = find(key, id)?.rentChanges;
   if (editing.invoice && id && !previousInvoice.invoice) {
     record.invoice = true;
