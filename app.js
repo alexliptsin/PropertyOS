@@ -2091,6 +2091,9 @@ function openEditor(key, id, entryKind, invoiceId, depositLease, defaults = {}) 
   if (paymentInvoice?.voidedOn) return;
   editing = { key, id, invoice, deposit, expense, profile, paymentInvoice, refund, depositLease, defaultInvoiceId: defaults.invoiceId,
     terminationDate: defaults.terminationDate, rolloverSelected: typeof record.convertToMonthly === "boolean" };
+  const occupiedTenants = key === "leases" ? tenantsOnOtherActiveLeases() : null;
+  const leaseTenantChoices = occupiedTenants && data.tenants.filter(tenant =>
+    !occupiedTenants.has(tenant.id) || (id && tenant.id === record.tenant));
   if (key === "leases") editing.endDateEdited = Boolean(record.end);
   document.querySelector("#editor-title").textContent = invoice ? (id ? (record.invoice ? "Edit invoice" : "Convert to invoice") : "Create invoice") :
     deposit ? (id ? "Edit deposit" : deposit === depositApplied ? "Apply deposit" : deposit === "Deposit returned" ? "Return deposit" : "Record deposit") :
@@ -2144,6 +2147,7 @@ function openEditor(key, id, entryKind, invoiceId, depositLease, defaults = {}) 
       value = id ? spaceRentalSetup(record) : rentalSetups[0];
     }
     let options;
+    if (leaseTenantChoices && descriptor.key === "tenant") options = leaseTenantChoices;
     if (rentalProperties && descriptor.key === "property") options = rentalProperties;
     if (scope && descriptor.type === "spaces") options = scopedSpaces;
     if ((scope || profile || depositLease) && descriptor.type === "leases") options = scopedLeases;
@@ -2208,7 +2212,7 @@ function openEditor(key, id, entryKind, invoiceId, depositLease, defaults = {}) 
       tenant.insertAdjacentHTML("afterend", '<fieldset id="new-tenant"><legend>New tenant details</legend>' +
         tenantBasics.map(descriptor => inputFor({ ...descriptor, key: "newTenant_" + descriptor.key }, "")).join("") +
         '</fieldset>');
-      form.elements.namedItem("createTenant").checked = !data.tenants.length;
+      form.elements.namedItem("createTenant").checked = !leaseTenantChoices.length;
       updateTenantFields();
       document.querySelector("#fields").insertAdjacentHTML("beforeend",
         '<fieldset id="lease-billing"><legend>Billing (optional)</legend>' +
@@ -2222,7 +2226,6 @@ function openEditor(key, id, entryKind, invoiceId, depositLease, defaults = {}) 
         '<label hidden>Deposit due date<input type="date" name="leaseDepositDue" disabled></label>' +
         '<label hidden>Deposit billed to<select name="leaseDepositTenant" disabled></select></label></fieldset>');
     }
-    const occupiedTenants = tenantsOnOtherActiveLeases();
     const existingCoTenants = new Set(record.additionalTenants);
     const additionalChoices = data.tenants.filter(tenant => existingCoTenants.has(tenant.id) || !occupiedTenants.has(tenant.id));
     const tenantFields = form.querySelector("#new-tenant") || form.elements.tenant.closest("label");
