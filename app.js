@@ -7,6 +7,7 @@ let saveWorkspace = next => localStorage.setItem("propertyos.workspace.v1", JSON
 let sharedSignOut;
 let inviteTenant;
 let tenantInviteStatus;
+let reloadWorkspace;
 let saveInProgress = false;
 
 const storageKey = "propertyos.workspace.v1";
@@ -68,6 +69,13 @@ try {
     const state = await rpc("load_manager_workspace", { target: session.portfolio });
     data = state.workspace;
     let revision = state.revision;
+    reloadWorkspace = async () => {
+      const latest = await rpc("load_manager_workspace", { target: session.portfolio });
+      if (latest.revision > revision && !saveInProgress && !editor.open) {
+        data = latest.workspace;
+        revision = latest.revision;
+      }
+    };
     saveWorkspace = async next => {
       if (saveInProgress) throw new Error("A save is already in progress.");
       saveInProgress = true;
@@ -1160,6 +1168,7 @@ function recordDetails(key, record) {
     heading(name, title, key === "ledger" && record.invoice ? invoiceActions(record, depositActivity(data.ledger)) : edit) +
     '<div class="overview-sections">' + (key === "ledger" && record.invoice ? invoicePaymentSummary(record) : "") +
     '<section class="card"><h2>Details</h2><dl class="tenant-contact">' + details +
+    (key === "maintenance" ? '<div><dt>Created</dt><dd>' + escape(maintenanceCreatedDate(record) || "—") + '</dd></div>' : "") +
     (record.invoice ? '<div><dt>Invoice date</dt><dd>' + escape(invoiceDate(record)) +
       '</dd></div><div><dt>Category</dt><dd>' + escape(invoiceCategoryLabel(record)) + '</dd></div>' : "") +
     (record.voidedOn ? '<div><dt>Voided on</dt><dd>' + escape(record.voidedOn) + '</dd></div>' : "") +
@@ -1669,6 +1678,76 @@ function openPostAhead() {
   editor.showModal();
 }
 
+function maintenancePage() {
+  const scope = propertyScope();
+  const select = (id, label, initial, choices) => '<label>' + label + '<select id="maintenance-' + id +
+    '"><option value="">' + initial + '</option>' + choices.map(([value, text]) =>
+      '<option value="' + escape(value) + '">' + escape(text) + '</option>').join("") + '</select></label>';
+  const choices = key => views.maintenance.fields.find(field => field.key === key).type.map(value => [value, value]);
+  return heading("Maintenance", views.maintenance.summary, '<button type="button" data-add="maintenance">Add request</button>') +
+    '<div class="portfolio-filters compact-filters" id="maintenance-filters"><label>Search requests<input id="maintenance-search" type="search" placeholder="Issue, property, unit, or tenant"></label>' +
+    (scope ? "" : countryFilter() + select("property", "Property", "All properties", data.properties.map(property => [property.id, property.name]))) +
+    select("status", "Status", "All statuses", choices("status")) +
+    select("category", "Category", "All categories", choices("category")) +
+    select("priority", "Priority", "All priorities", choices("priority")) +
+    select("source", "Source", "All requests", [["tenant", "Tenant submitted"], ["manager", "Manager records"]]) +
+    '<label>Created from<input id="maintenance-from" type="date"></label><label>Created through<input id="maintenance-to" type="date"></label></div>' +
+    (reloadWorkspace ? '<button type="button" class="secondary" data-refresh-maintenance>Refresh requests</button>' : "") +
+    '<p id="maintenance-sync" class="muted" role="status"></p><p id="maintenance-count" class="muted" role="status"></p><div id="maintenance-results"></div>';
+}
+
+function maintenanceCreatedDate(record) {
+  if (!record.createdAt) return "";
+  const date = new Date(record.createdAt);
+  if (Number.isNaN(date.getTime())) return "";
+  const parts = new Intl.DateTimeFormat("en-CA", { year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(date);
+  return ["year", "month", "day"].map(type => parts.find(part => part.type === type).value).join("-");
+}
+
+function filterMaintenance() {
+  const results = view.querySelector("#maintenance-results");
+  if (!results) return;
+  const read = id => view.querySelector("#maintenance-" + id)?.value || "";
+  const scope = propertyScope();
+  const query = read("search").trim().toLowerCase();
+  const [from, to] = [read("from"), read("to")];
+  const property = scope?.id || read("property");
+  const source = read("source");
+  const filters = ["status", "category", "priority"].map(key => [key, read(key)]);
+  const entries = data.maintenance.filter(record => {
+    const building = propertyFor(record.space);
+    const date = maintenanceCreatedDate(record);
+    return (scope || matchesCountry(building)) && (!property || building?.id === property) &&
+      filters.every(([key, value]) => !value || record[key] === value) &&
+      (!source || Boolean(record.requestedByTenant) === (source === "tenant")) &&
+      (!from || (date && date >= from)) && (!to || (date && date <= to)) &&
+      (!query || [record.name, record.description, building?.name, labelFor("spaces", record.space),
+        labelFor("tenants", record.requestedByTenant)].join(" ").toLowerCase().includes(query));
+  }).sort((a, b) => (Date.parse(b.createdAt) || 0) - (Date.parse(a.createdAt) || 0) ||
+    Number(Boolean(b.requestedByTenant)) - Number(Boolean(a.requestedByTenant)));
+  view.querySelector("#maintenance-count").textContent = from && to && from > to ? "Created from must be on or before Created through." :
+    entries.length ? entries.length + (entries.length === 1 ? " request" : " requests") : "No matching requests.";
+  paginateTable(results, entries, page => recordTable("maintenance", page));
+}
+
+let maintenanceLoading = false;
+async function refreshMaintenance() {
+  const status = view.querySelector("#maintenance-sync");
+  if (!status || !reloadWorkspace || maintenanceLoading || editor.open || saveInProgress) return;
+  const button = view.querySelector("[data-refresh-maintenance]");
+  maintenanceLoading = button.disabled = true;
+  status.textContent = "Checking for new requests…";
+  try {
+    await reloadWorkspace();
+    filterMaintenance();
+    status.textContent = "";
+  } catch {
+    status.textContent = "Could not refresh requests. Try again.";
+  } finally {
+    maintenanceLoading = button.disabled = false;
+  }
+}
+
 function records(key) {
   const { title, item, summary, fields } = views[key];
   const scope = ["spaces", "ledger", "maintenance"].includes(key) ? propertyScope() : null;
@@ -1700,10 +1779,12 @@ function recordTable(key, entries, unitsOnly = false) {
     unitsOnly ? setupUnitFields.reduce((fields, field) =>
     field.key === "name" ? [...fields, field, views.spaces.fields[1]] : [...fields, field], []) : views[key].fields;
   return '<div class="card table" tabindex="0" role="region" aria-label="' + escape(title) + '"><table><thead><tr>' +
+    (key === "maintenance" ? '<th scope="col">Created</th>' : "") +
     fields.map(descriptor => '<th scope="col">' + escape(descriptor.label) + '</th>').join("") +
     (["ledger", "schedules"].includes(key) ? '<th scope="col">Billed to</th>' : "") +
     (key === "schedules" ? '<th scope="col">Category</th><th scope="col">Next invoice date</th><th scope="col">Next due date</th>' : "") + '<th scope="col">Actions</th></tr></thead><tbody>' +
     entries.map(record => '<tr data-row-link="' + escape(recordLink(key, record.id)) + '">' +
+      (key === "maintenance" ? '<td>' + escape(maintenanceCreatedDate(record) || "—") + '</td>' : "") +
       fields.map(descriptor => '<td>' + recordCell(key, record, descriptor) + '</td>').join("") +
       (["ledger", "schedules"].includes(key) ? '<td>' + escape(record.billedTenant ? labelFor("tenants", record.billedTenant) : record.invoice || key === "schedules" ? "Lease" : "—") + '</td>' : "") +
       (key === "schedules" ? '<td>' + escape(invoiceCategoryLabel(record)) + '</td>' + scheduleDates(record) : "") +
@@ -1792,7 +1873,10 @@ async function refreshTenantInvite() {
   }
 }
 
-window.addEventListener("focus", refreshTenantInvite);
+window.addEventListener("focus", () => {
+  refreshTenantInvite();
+  refreshMaintenance();
+});
 
 function render() {
   const key = route();
@@ -1813,10 +1897,10 @@ function render() {
   pendingTables = [];
   const page = visibleDetail ? recordDetails(key, detail) : key === "overview" ? dashboard() : key === "properties" ? portfolio() : key === "leases" ? leasesPage() :
     key === "tenants" ? tenantsPage() : key === "ledger" ? financialsPage() : key === "schedules" ? schedulesPage() :
-    key === "compliance" ? compliance() : key === "reports" ? reportsPage() : records(key);
+    key === "compliance" ? compliance() : key === "reports" ? reportsPage() : key === "maintenance" ? maintenancePage() : records(key);
   view.innerHTML = scope ? propertyWorkspace(scope, key) + '<section class="property-section">' +
     page.replace("<h1>", "<h2>").replace("</h1>", "</h2>") + '</section>' : page;
-  if (!scope && !visibleDetail && ["overview", "spaces", "reports", "maintenance"].includes(key)) {
+  if (!scope && !visibleDetail && ["overview", "spaces", "reports"].includes(key)) {
     view.querySelector(".heading")?.insertAdjacentHTML("afterend", '<div class="portfolio-filters compact-filters">' + countryFilter() +
       (["overview", "reports"].includes(key) ? currencyFilter() : "") + '</div>');
   }
@@ -1832,6 +1916,7 @@ function render() {
   if (key === "tenants") refreshTenantInvite();
   if (key === "ledger" && !visibleDetail) filterFinancials();
   if (key === "schedules" && !visibleDetail) filterSchedules();
+  if (key === "maintenance" && !visibleDetail) filterMaintenance();
   if (storageError) view.insertAdjacentHTML("afterbegin", '<p class="card" role="alert">Saved workspace data could not be loaded. Editing is disabled to protect it.</p>');
 }
 
@@ -2635,6 +2720,7 @@ view.addEventListener("click", async event => {
   if (button?.dataset.editUnitMedia) openSpaceMediaEditor(button.dataset.editUnitMedia, undefined, true);
   if (button?.dataset.archiveKey) toggleArchive(button.dataset.archiveKey, button.dataset.archiveId);
   if (button?.hasAttribute("data-run-billing")) postDueInvoices();
+  if (button?.hasAttribute("data-refresh-maintenance")) refreshMaintenance();
   if (button?.hasAttribute("data-post-ahead")) openPostAhead();
   if (button?.dataset.postSchedule) postDueInvoices({ scheduleId: button.dataset.postSchedule });
   if (button?.dataset.rentPayer) openPayerEditor(button.dataset.rentPayer);
@@ -2643,6 +2729,7 @@ view.addEventListener("click", async event => {
 });
 view.addEventListener("input", event => {
   if (event.target.matches("#schedule-search")) filterSchedules();
+  if (event.target.matches("#maintenance-filters input, #maintenance-filters select:not(#property-country)")) filterMaintenance();
   if (event.target.matches("#property-country, #workspace-currency")) {
     if (event.target.id === "property-country") selectedCountry = event.target.value;
     else selectedCurrency = event.target.value;
@@ -2652,6 +2739,7 @@ view.addEventListener("input", event => {
     else if (key === "leases") filterLeases();
     else if (key === "ledger") filterFinancials();
     else if (key === "schedules") filterSchedules();
+    else if (key === "maintenance") filterMaintenance();
     else {
       render();
       view.querySelector("#" + event.target.id)?.focus();
@@ -2903,6 +2991,7 @@ form.addEventListener("submit", async event => {
   const record = editing.invoice && !id ? invoiceEntry(values.lease, values.date, values.amount, values.note, values.billedTenant,
     undefined, values.issueDate, values.category, values.customCategory) :
     { ...(["spaces", "maintenance"].includes(key) ? find(key, id) : previousInvoice), ...values, id: id ?? crypto.randomUUID() };
+  if (key === "maintenance" && !id) record.createdAt = new Date().toISOString();
   if (id && ["leases", "schedules"].includes(key)) record.rentChanges = find(key, id)?.rentChanges;
   if (editing.invoice && id && !previousInvoice.invoice) {
     record.invoice = true;
@@ -3044,7 +3133,11 @@ if (sharedSignOut) {
   logoutButton.addEventListener("click", sharedSignOut);
   document.querySelector(".top .avatar").replaceWith(logoutButton);
 }
-window.addEventListener("hashchange", render);
+window.addEventListener("hashchange", () => {
+  render();
+  refreshMaintenance();
+});
 render();
+refreshMaintenance();
 
 })();
