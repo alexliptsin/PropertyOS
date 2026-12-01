@@ -58,7 +58,7 @@ try {
         }
         if (error.code === "40001") throw new Error("Another session saved changes. Reload before editing again.");
         if (error.code === "57014" || response.status === 504) {
-          throw new Error("The workspace save timed out. Refresh and check the invoice before retrying.");
+          throw new Error("The workspace save timed out. Refresh and check the record before retrying.");
         }
         throw new Error(name === "save_manager_workspace" ? "The shared workspace rejected the save. Refresh and check the record before retrying." :
           error.message || "The shared workspace request failed.");
