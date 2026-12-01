@@ -16,10 +16,19 @@
 #portal-status { margin-bottom: 0; }
 #portal-records { display: grid; gap: 1rem; margin-top: 1rem; }
 #tenant-portal-heading { margin: 0; font-size: var(--text-title); }
-.tenant-portal-nav { display: flex; flex-wrap: wrap; gap: .5rem; }
-.tenant-portal-nav a { padding: .45rem .75rem; border: 1px solid #b4cabd; border-radius: .5rem; background: #fff; color: #155544; font-weight: 650; }
-.tenant-portal-nav a:hover, .tenant-portal-nav a:focus-visible { background: #e3efe8; color: #12382f; }
-section:is(#my-rental, #my-leases, #my-invoices):target { outline: 2px solid #286052; outline-offset: 2px; }
+.tenant-portal-nav { display: flex; flex-wrap: wrap; gap: .5rem; padding: .4rem; border-radius: .65rem; background: #e3efe8; }
+.tenant-portal-nav button { padding: .45rem .75rem; border: 0; background: transparent; color: #155544; }
+.tenant-portal-nav button:hover { background: #d4e6dc; }
+.tenant-portal-nav button[aria-pressed="true"] { background: #155544; color: white; }
+#my-invoices { min-width: 0; }
+.tenant-invoice-card { min-width: 0; padding: 1.25rem; }
+.tenant-invoice-card .table { margin-top: .75rem; }
+.tenant-invoice-link { display: inline; min-height: auto; border: 0; padding: 0; background: none; color: #155544; font: inherit; text-decoration: underline; }
+.tenant-invoice-link:hover { color: #12382f; background: transparent; }
+.tenant-invoice-dialog { width: min(44rem, calc(100% - 1.5rem)); }
+.tenant-invoice-dialog h2 { margin: 0; }
+.tenant-invoice-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: .75rem; }
+.tenant-invoice-fields dd { margin: .25rem 0 0; overflow-wrap: anywhere; }
 @media (max-width: 630px) { .portal-layout { grid-template-columns: 1fr; } }
 
 #social-sign-in { display: grid; gap: .55rem; margin-top: 1.25rem; }

@@ -45,13 +45,52 @@ async function rows(table, columns) {
 }
 
 async function invoiceRows() {
-  const columns = "portfolio_id,id,lease_id,reference,amount_cents,currency,due_date,voided_on";
+  const columns = "portfolio_id,id,lease_id,reference,amount_cents,currency,issue_date,due_date,voided_on";
+  const settlement = columns + ",remaining_cents,refunded_cents,settlement_events";
   try {
-    return await rows("invoices", columns + ",remaining_cents,refunded_cents,settlement_events");
+    return await rows("invoices", settlement + ",category,description,payment_method");
+  } catch (error) {
+    if (error.code !== "42703") throw error;
+  }
+  try {
+    return await rows("invoices", settlement);
   } catch (error) {
     if (error.code !== "42703") throw error;
     return rows("invoices", columns);
   }
+}
+
+function invoiceElement(tag, value, className) {
+  const node = document.createElement(tag);
+  if (value != null) node.textContent = value;
+  if (className) node.className = className;
+  return node;
+}
+
+function invoiceTable(headers, label) {
+  const table = invoiceElement("table", null, "transaction-table");
+  const head = table.createTHead().insertRow();
+  for (const label of headers) {
+    const cell = invoiceElement("th", label);
+    cell.scope = "col";
+    head.append(cell);
+  }
+  const frame = invoiceElement("div", null, "table");
+  frame.tabIndex = 0;
+  frame.setAttribute("role", "region");
+  frame.setAttribute("aria-label", label);
+  frame.append(table);
+  return { frame, body: table.createTBody() };
+}
+
+function invoiceFields(fields, className) {
+  const list = invoiceElement("dl", null, className);
+  for (const [label, value] of fields) {
+    const field = invoiceElement("div");
+    field.append(invoiceElement("dt", label), invoiceElement("dd", value ?? "—"));
+    list.append(field);
+  }
+  return list;
 }
 
 function section(id, title, lines, emptyMessage = "No records available.") {
@@ -244,21 +283,9 @@ async function showWorkspace(welcome = false) {
   const composite = (row, id = row.id) => row.portfolio_id + ":" + id;
   const propertyIndex = new Map(properties.map(property => [composite(property), property]));
   const spaceIndex = new Map(spaces.map(space => [composite(space), space]));
+  const leaseIndex = new Map(leases.map(lease => [composite(lease), lease]));
   const money = (cents, currency) => new Intl.NumberFormat("en-CA", { style: "currency", currency, currencyDisplay: "code" }).format(cents / 100);
   const asOf = new Date().toLocaleDateString("sv-SE");
-  function invoiceLine(invoice) {
-    let paid = 0;
-    let refunded = 0;
-    for (const event of invoice.settlement_events || []) {
-      if (!event.date || event.date > asOf) continue;
-      if (event.refund) refunded += Number(event.cents);
-      else paid += Number(event.cents);
-    }
-    return [invoice.reference, "Due " + invoice.due_date, money(invoice.amount_cents, invoice.currency),
-      invoice.voided_on ? "Void" : invoice.remaining_cents != null &&
-        "Balance " + money(Number(invoice.amount_cents) - paid, invoice.currency),
-      refunded > 0 && "Refunded " + money(refunded, invoice.currency)].filter(Boolean).join(" · ");
-  }
   const label = { monthly: "Monthly", weekly: "Weekly", every_two_weeks: "Every two weeks" };
   if (manager) {
     const filters = document.createElement("div");
@@ -291,15 +318,131 @@ async function showWorkspace(welcome = false) {
     const navigation = document.createElement("nav");
     navigation.className = "tenant-portal-nav";
     navigation.setAttribute("aria-label", "Rental records");
-    navigation.innerHTML = '<a href="#my-rental">My rental</a><a href="#my-leases">My leases</a><a href="#my-invoices">My invoices</a>';
+    navigation.innerHTML = '<button type="button" aria-pressed="true">Dashboard</button><button type="button" aria-pressed="false">Financials</button>';
+    const [dashboardButton, financialsButton] = navigation.querySelectorAll("button");
     const filters = document.createElement("div");
     filters.className = "portfolio-filters";
     filters.innerHTML = '<label>Currency<select><option value="">Both</option><option>CAD</option><option>USD</option></select></label>';
     const currency = filters.querySelector("select");
     const rental = document.createElement("div");
     rental.className = "portal-filtered-dashboard";
+    const dialog = invoiceElement("dialog", null, "tenant-invoice-dialog");
+    dialog.setAttribute("aria-labelledby", "tenant-invoice-title");
+    let financials = false;
     const matches = code => !currency.value || currency.value === code;
-    const renderRental = () => rental.replaceChildren(
+    const paymentEvents = invoice => (invoice.settlement_events || []).filter(event => event.date && event.date <= asOf);
+    const openInvoice = invoice => !invoice.voided_on && (invoice.settlement_events ?
+      paymentEvents(invoice).reduce((unpaid, event) => unpaid - (event.refund ? 0 : Number(event.cents)), Number(invoice.amount_cents)) > 0 :
+      Number(invoice.remaining_cents) > 0);
+    const renderInvoices = () => {
+      const visible = invoices.filter(invoice => matches(invoice.currency) && (financials || openInvoice(invoice)))
+        .sort((a, b) => b.due_date.localeCompare(a.due_date) || a.reference.localeCompare(b.reference));
+      const heading = financials ? "Invoices" : "Open invoices";
+      if (!visible.length) return section("my-invoices", heading, [],
+        financials ? "No invoices match the selected currency." : "No open invoices in the selected currency.");
+      const card = invoiceElement("section", null, "card tenant-invoice-card");
+      card.id = "my-invoices";
+      card.append(invoiceElement("h2", heading));
+      const { frame, body } = invoiceTable(["Status", "Due date", "Category", "Rental space", "Total", "Balance"], "Invoices");
+      let month;
+      for (const invoice of visible) {
+        const period = invoice.due_date.slice(0, 7);
+        if (period !== month) {
+          month = period;
+          const group = body.insertRow();
+          group.className = "transaction-month";
+          const label = new Intl.DateTimeFormat("en-CA", { month: "long", year: "numeric", timeZone: "UTC" });
+          const cell = invoiceElement("th", label.format(new Date(month + "-01")));
+          cell.colSpan = 6;
+          group.append(cell);
+        }
+        const events = paymentEvents(invoice);
+        const paid = events.reduce((sum, event) => sum + (event.refund ? 0 : Number(event.cents)), 0);
+        const refunded = events.reduce((sum, event) => sum + (event.refund ? Number(event.cents) : 0), 0);
+        const total = Number(invoice.amount_cents);
+        const remaining = invoice.voided_on ? 0 : invoice.settlement_events ? total - paid : invoice.remaining_cents;
+        const overdue = remaining > 0 && invoice.due_date < asOf;
+        const state = invoice.voided_on ? "Void" : remaining == null ? "—" :
+          overdue ? (paid ? "Partially paid · Overdue" : "Overdue") :
+          remaining <= 0 ? (refunded ? (refunded >= paid ? "Refunded" : "Partially refunded") : "Paid") :
+          paid ? "Partially paid" : "Open";
+        const amount = cents => cents == null ? "—" : money(cents, invoice.currency);
+        const lease = leaseIndex.get(composite(invoice, invoice.lease_id));
+        const space = lease && spaceIndex.get(composite(lease, lease.space_id));
+        const property = space && propertyIndex.get(composite(space, space.property_id));
+        const rentalSpace = [property?.name, space?.name].filter(Boolean).join(" · ") || "—";
+        const row = body.insertRow();
+        row.insertCell().append(invoiceElement("span", state, "transaction-status" + (overdue ? " overdue" : state === "Paid" ? " paid" : "")));
+        row.insertCell().textContent = invoice.due_date;
+        const category = row.insertCell();
+        category.append(invoiceElement("div", invoice.category || "—"));
+        const reference = invoiceElement("button", invoice.reference, "tenant-invoice-link");
+        reference.type = "button";
+        category.append(reference);
+        if (invoice.description) category.append(document.createTextNode(" · " + invoice.description));
+        row.insertCell().textContent = rentalSpace;
+        const totalCell = row.insertCell();
+        totalCell.className = "transaction-money";
+        totalCell.textContent = amount(total);
+        const balanceCell = row.insertCell();
+        balanceCell.className = "transaction-money";
+        balanceCell.append(invoiceElement("strong", amount(remaining)));
+        reference.addEventListener("click", () => {
+          const title = invoiceElement("h2", invoice.reference);
+          title.id = "tenant-invoice-title";
+          const close = invoiceElement("button", "Close", "secondary");
+          close.type = "button";
+          close.addEventListener("click", () => dialog.close());
+          const header = invoiceElement("header", null, "portal-dashboard-header");
+          header.append(title, close);
+          const balance = invoiceFields([["Status", state], ["Paid", invoice.settlement_events ? amount(invoice.voided_on ? 0 : paid) : "—"],
+            ["Remaining", amount(remaining)], ...(refunded && !invoice.voided_on ? [["Refunded", amount(refunded)]] : [])], "property-stats");
+          const details = invoiceFields([["Rental space", rentalSpace], ["Lease start", lease?.start_date], ["Entry type", "Invoice"],
+            ["Category", invoice.category], ["Amount", amount(total)], ["Issued", invoice.issue_date], ["Due date", invoice.due_date],
+            ["Payment method", invoice.payment_method], ["Reference", invoice.reference], ["Description", invoice.description],
+            ...(invoice.voided_on ? [["Voided on", invoice.voided_on]] : [])], "tenant-invoice-fields");
+          const history = invoiceTable(["Date", "Method", "Amount"], "Payment history");
+          for (const event of [...events].sort((a, b) => b.date.localeCompare(a.date))) {
+            const payment = history.body.insertRow();
+            payment.insertCell().textContent = event.date;
+            payment.insertCell().textContent = event.type === "Deposit applied" ? event.type :
+              [event.refund ? "Refund" : "", event.method].filter(Boolean).join(" · ") || "Payment";
+            payment.insertCell().textContent = amount(event.cents);
+          }
+          dialog.replaceChildren(header, invoiceElement("h3", "Invoice balance"), balance,
+            invoiceElement("h3", "Payment history"), events.length ? history.frame :
+              invoiceElement("p", invoice.settlement_events ? "No payments applied to this invoice." : "Payment history is unavailable."),
+            invoiceElement("h3", "Details"), details);
+          dialog.showModal();
+        });
+      }
+      card.append(frame);
+      return card;
+    };
+    const renderTransactions = () => {
+      const entries = invoices.filter(invoice => matches(invoice.currency))
+        .flatMap(invoice => paymentEvents(invoice).map(event => ({ invoice, event })))
+        .sort((a, b) => b.event.date.localeCompare(a.event.date));
+      if (!entries.length) return section("tenant-transactions", "Payments and refunds", [], "No payments or refunds in the selected currency.");
+      const card = invoiceElement("section", null, "card tenant-invoice-card");
+      card.append(invoiceElement("h2", "Payments and refunds"));
+      const { frame, body } = invoiceTable(["Date", "Invoice", "Type", "Method", "Amount"], "Payments and refunds");
+      for (const { invoice, event } of entries) {
+        const row = body.insertRow();
+        for (const value of [event.date, invoice.reference, event.type || (event.refund ? "Refund" : "Payment"),
+          event.method || "—", money(event.cents, invoice.currency)]) {
+          row.insertCell().textContent = value;
+        }
+      }
+      card.append(frame);
+      return card;
+    };
+    const renderRental = () => {
+      if (financials) {
+        rental.replaceChildren(renderInvoices(), renderTransactions());
+        return;
+      }
+      rental.replaceChildren(
     section("my-rental", "My rental", spaces.filter(space => matches(propertyIndex.get(composite(space, space.property_id))?.currency)).map(space => {
       const property = propertyIndex.get(composite(space, space.property_id));
       return [property?.name, property?.address, space.name].filter(Boolean).join(" · ");
@@ -312,12 +455,21 @@ async function showWorkspace(welcome = false) {
         lease.fixed_end_date && "Fixed term ends " + lease.fixed_end_date,
         money(lease.rent_cents, property?.currency || "CAD"), label[lease.billing_frequency]].filter(Boolean).join(" · ")];
     })),
-    section("my-invoices", "My invoices", invoices.filter(invoice => matches(invoice.currency)).map(invoiceLine),
-      currency.value ? `No invoices available in ${currency.value}.` : "No invoices are available for this account yet.")
-    );
+    renderInvoices()
+      );
+    };
+    const selectView = showFinancials => {
+      financials = showFinancials;
+      title.textContent = financials ? "Financials" : "Tenant portal";
+      dashboardButton.setAttribute("aria-pressed", String(!financials));
+      financialsButton.setAttribute("aria-pressed", String(financials));
+      renderRental();
+    };
+    dashboardButton.addEventListener("click", () => selectView(false));
+    financialsButton.addEventListener("click", () => selectView(true));
     currency.addEventListener("change", renderRental);
     renderRental();
-    records.replaceChildren(title, navigation, filters, rental);
+    records.replaceChildren(title, navigation, filters, rental, dialog);
   }
   subtitle.textContent = manager ? "Manager preview" : needsPortfolio ? "Set up your portfolio" : "Tenant portal";
   description.hidden = mode.hidden = social.hidden = true;
