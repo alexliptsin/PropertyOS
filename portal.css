@@ -17,7 +17,9 @@
 #portal-records { display: grid; gap: 1rem; margin-top: 1rem; }
 #tenant-portal-heading { margin: 0; font-size: var(--text-title); }
 .tenant-portal-nav { display: flex; flex-wrap: wrap; gap: .5rem; }
-.tenant-portal-nav a { padding: .45rem .75rem; border: 1px solid #b4cabd; border-radius: .5rem; background: #fff; font-weight: 650; }
+.tenant-portal-nav a { padding: .45rem .75rem; border: 1px solid #b4cabd; border-radius: .5rem; background: #fff; color: #155544; font-weight: 650; }
+.tenant-portal-nav a:hover, .tenant-portal-nav a:focus-visible { background: #e3efe8; color: #12382f; }
+section:is(#my-rental, #my-leases, #my-invoices):target { outline: 2px solid #286052; outline-offset: 2px; }
 @media (max-width: 630px) { .portal-layout { grid-template-columns: 1fr; } }
 
 #social-sign-in { display: grid; gap: .55rem; margin-top: 1.25rem; }
