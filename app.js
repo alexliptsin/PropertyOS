@@ -2222,12 +2222,14 @@ function openEditor(key, id, entryKind, invoiceId, depositLease, defaults = {}) 
         '<label hidden>Deposit due date<input type="date" name="leaseDepositDue" disabled></label>' +
         '<label hidden>Deposit billed to<select name="leaseDepositTenant" disabled></select></label></fieldset>');
     }
+    const occupiedTenants = tenantsOnOtherActiveLeases();
+    const existingCoTenants = new Set(record.additionalTenants);
+    const additionalChoices = data.tenants.filter(tenant => existingCoTenants.has(tenant.id) || !occupiedTenants.has(tenant.id));
     const tenantFields = form.querySelector("#new-tenant") || form.elements.tenant.closest("label");
     tenantFields.insertAdjacentHTML("afterend",
       '<fieldset class="lease-tenants"><legend>Additional tenants</legend>' +
-      (data.tenants.length ? data.tenants.map(tenant => '<label class="checkbox"><input type="checkbox" name="additionalTenants" value="' +
-        escape(tenant.id) + '"' + (record.additionalTenants?.includes(tenant.id) ? " checked" : "") + '> ' + escape(tenant.name) + '</label>').join("") :
-        '<p class="muted">Add another tenant in the tenant directory to include them on this lease.</p>') + '</fieldset>' +
+      additionalChoices.map(tenant => '<label class="checkbox"><input type="checkbox" name="additionalTenants" value="' +
+        escape(tenant.id) + '"' + (existingCoTenants.has(tenant.id) ? " checked" : "") + '> ' + escape(tenant.name) + '</label>').join("") + '</fieldset>' +
       '<div id="lease-tenant-warning" class="tenant-warning" role="status"></div>');
     updateAdditionalTenants();
     updateTenantLeaseWarning();
@@ -2339,11 +2341,14 @@ function updateAdditionalTenants() {
   group.hidden = !choices.some(choice => !choice.disabled);
 }
 
+function tenantsOnOtherActiveLeases() {
+  return new Set(data.leases.filter(lease => lease.id !== editing.id && currentLease(lease)).flatMap(leaseTenantIds));
+}
+
 function updateTenantLeaseWarning() {
   const fields = new FormData(form);
   const selected = [fields.get("tenant"), ...fields.getAll("additionalTenants")];
-  const occupiedTenants = new Set(data.leases.filter(lease => lease.id !== editing.id && currentLease(lease))
-    .flatMap(leaseTenantIds));
+  const occupiedTenants = tenantsOnOtherActiveLeases();
   const names = data.tenants.filter(tenant => selected.includes(tenant.id) && occupiedTenants.has(tenant.id))
     .map(tenant => tenant.name);
   form.querySelector("#lease-tenant-warning").textContent = names.length ?
