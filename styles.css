@@ -73,6 +73,7 @@ button.secondary:hover, .close:hover { background: #e8f1ec; }
 .action-popover { position: fixed; inset: auto; margin: 0; width: min(190px, calc(100vw - 16px)); padding: 5px; overflow: auto; border: 1px solid var(--line); border-radius: 10px; background: white; color: inherit; box-shadow: 0 8px 24px #18282326; }
 .action-popover .billing-actions { display: contents; }
 .action-popover button, .action-popover a { display: block; width: 100%; padding: 8px 10px; border-color: transparent; border-radius: 6px; background: white; color: var(--green); text-align: left; }
+.action-popover button[hidden] { display: none; }
 .action-popover button:hover, .action-popover a:hover, .action-popover :focus-visible { background: #e6efea; }
 #lease-billing, .lease-tenants { display: grid; gap: 10px; border: 1px solid var(--line); border-radius: 8px; margin: 0; min-width: 0; }
 .lease-tenants { max-height: 180px; overflow: auto; }
