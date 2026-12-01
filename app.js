@@ -1381,11 +1381,13 @@ function schedulesPage() {
     '<button class="secondary" data-post-ahead>Post ahead</button><button data-add="schedules">Add recurring invoice</button></div>') +
     '<p class="scope-link"><a href="' + escape(scope ? propertyLink("ledger", scope.id) : "#ledger") + '">Back to Financials</a></p>' +
     '<div class="portfolio-filters compact-filters" id="schedule-filters">' +
+    '<label>Search<input type="search" id="schedule-search" placeholder="Tenant, property, space, or description"></label>' +
     (scope ? "" : countryFilter() + currencyFilter()) +
     (scope ? "" : '<label>Property<select id="schedule-property"></select></label>') +
     '<label>Unit<select id="schedule-unit"></select></label>' +
     '<label>Room<select id="schedule-room"></select></label>' +
-    '<label>Billed to<select id="schedule-tenant"></select></label></div>' +
+    '<label>Tenant<select id="schedule-tenant"></select></label>' +
+    '<label>Billed to<select id="schedule-billed"></select></label></div>' +
     '<p class="muted lease-count" id="schedule-count" role="status"></p><div id="schedule-results"></div>';
 }
 
@@ -1393,17 +1395,19 @@ function filterSchedules() {
   const read = field => view.querySelector("#schedule-" + field);
   const scope = propertyScope();
   const rows = data.schedules.map(schedule => {
-    const space = find("spaces", find("leases", schedule.lease)?.space);
+    const lease = find("leases", schedule.lease);
+    const space = find("spaces", lease?.space);
     return { schedule, property: space?.property,
       unit: space?.unit || (space?.type !== "Room" ? space?.id : undefined),
-      room: space?.type === "Room" ? space.id : undefined };
+      room: space?.type === "Room" ? space.id : undefined,
+      tenants: [...(lease ? leaseTenantIds(lease) : []), schedule.billedTenant].filter(Boolean) };
   }).filter(row => scope ? row.property === scope.id : matchesFinancialProperty(find("properties", row.property)));
 
   const options = (field, rows, fieldName, allLabel, labelForValue, extras = []) => {
     const select = read(field);
     if (!select) return "";
     const previous = select.value;
-    const choices = [...new Set(rows.map(fieldName).filter(Boolean))]
+    const choices = [...new Set(rows.flatMap(fieldName).filter(Boolean))]
       .map(id => [id, labelForValue(id)]).sort((a, b) => a[1].localeCompare(b[1]));
     choices.push(...extras);
     select.innerHTML = '<option value="">' + allLabel + '</option>' + choices.map(([id, label]) =>
@@ -1420,10 +1424,15 @@ function filterSchedules() {
   const room = options("room", unitRows, row => row.room, "All rooms", id => unit ?
     find("spaces", id)?.name || "—" : labelFor("spaces", id));
   const leaseWide = "lease-wide";
-  const tenant = options("tenant", rows, row => row.schedule.billedTenant, "All billed tenants", id => labelFor("tenants", id),
+  const tenant = options("tenant", rows, row => row.tenants, "All tenants", id => labelFor("tenants", id));
+  const billed = options("billed", rows, row => row.schedule.billedTenant, "All billed tenants", id => labelFor("tenants", id),
     rows.some(row => !row.schedule.billedTenant) ? [[leaseWide, "Lease-wide"]] : []);
+  const query = read("search").value.trim().toLowerCase();
   const matches = unitRows.filter(row => (!room || row.room === room) &&
-    (!tenant || (row.schedule.billedTenant || leaseWide) === tenant)).map(row => row.schedule);
+    (!tenant || row.tenants.includes(tenant)) && (!billed || (row.schedule.billedTenant || leaseWide) === billed) &&
+    (!query || [row.schedule.note, invoiceCategory(row.schedule), labelFor("properties", row.property),
+      find("spaces", row.unit)?.name, find("spaces", row.room)?.name,
+      ...row.tenants.map(id => labelFor("tenants", id))].join(" ").toLowerCase().includes(query))).map(row => row.schedule);
   read("count").textContent = matches.length === 1 ? "1 recurring invoice schedule" :
     matches.length ? matches.length + " recurring invoice schedules" :
     rows.length ? "No recurring invoice schedules match these filters." : "No recurring invoices yet.";
@@ -2623,6 +2632,7 @@ view.addEventListener("click", async event => {
   if (button?.dataset.edit) openEditor(button.dataset.recordKey || route(), button.dataset.edit, button.dataset.entry);
 });
 view.addEventListener("input", event => {
+  if (event.target.matches("#schedule-search")) filterSchedules();
   if (event.target.matches("#property-country, #workspace-currency")) {
     if (event.target.id === "property-country") selectedCountry = event.target.value;
     else selectedCurrency = event.target.value;
