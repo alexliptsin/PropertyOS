@@ -16,10 +16,17 @@
 #portal-status { margin-bottom: 0; }
 #portal-records { display: grid; gap: 1rem; margin-top: 1rem; }
 #tenant-portal-heading { margin: 0; font-size: var(--text-title); }
-.tenant-portal-nav { display: flex; flex-wrap: wrap; gap: .5rem; padding: .4rem; border-radius: .65rem; background: #e3efe8; }
-.tenant-portal-nav button { padding: .45rem .75rem; border: 0; background: transparent; color: #155544; }
-.tenant-portal-nav button:hover { background: #d4e6dc; }
-.tenant-portal-nav button[aria-pressed="true"] { background: #155544; color: white; }
+.tenant-workspace { display: grid; grid-template-columns: 225px minmax(0, 1fr); grid-template-rows: auto 1fr; }
+#tenant-sidebar { grid-row: 1 / span 2; }
+.tenant-workspace .portal-header { justify-content: flex-end; }
+.tenant-workspace .portal-brand { display: none; }
+.tenant-workspace .portal-main { width: 100%; min-width: 0; max-width: 88rem; margin: 0 auto; }
+.tenant-portal-nav a { display: block; }
+@media (max-width: 730px) {
+  .tenant-workspace { display: block; }
+  #tenant-sidebar { display: flex; position: static; width: auto; height: auto; padding: .75rem 1rem; }
+  .tenant-portal-nav { display: flex; flex-wrap: wrap; margin-top: .65rem; }
+}
 #my-invoices { min-width: 0; }
 .tenant-invoice-card { min-width: 0; padding: 1.25rem; }
 .tenant-invoice-card .table { margin-top: .75rem; }

@@ -22,6 +22,7 @@ let creating = false;
 let config;
 let accessToken;
 let tenantInvite;
+let tenantNavigation;
 
 async function request(path, options = {}) {
   const headers = new Headers(options.headers);
@@ -272,7 +273,7 @@ async function showWorkspace(welcome = false) {
     rows("spaces", "portfolio_id,id,property_id,name,kind"),
     rows("leases", "portfolio_id,id,space_id,start_date,fixed_end_date,confirmed_end_date,rent_cents,billing_frequency"),
     manager ? [] : invoiceRows(),
-    manager ? [] : rows("tenants", "portfolio_id,id"),
+    manager ? [] : rows("tenants", "portfolio_id,id,name,email"),
     manager ? Promise.all(portfolios.map(async portfolio => {
       const response = await post("/rest/v1/rpc/load_manager_workspace", { target: portfolio.id });
       if (!response.ok) throw new Error("Income records could not be loaded.");
@@ -312,15 +313,19 @@ async function showWorkspace(welcome = false) {
     filters.addEventListener("change", renderDashboard);
     renderDashboard();
     records.replaceChildren(filters, dashboard);
-  } else {
+  } else if (!needsPortfolio) {
+    tenantNavigation?.abort();
+    tenantNavigation = new AbortController();
+    document.querySelector("#tenant-sidebar")?.remove();
     const title = document.createElement("h1");
     title.id = "tenant-portal-heading";
-    title.textContent = welcome ? "Welcome to your tenant portal" : "Tenant portal";
+    const sidebar = document.createElement("aside");
+    sidebar.id = "tenant-sidebar";
+    sidebar.innerHTML = '<div class="brand"><span aria-hidden="true">PO</span> PropertyOS</div>';
     const navigation = document.createElement("nav");
     navigation.className = "tenant-portal-nav";
-    navigation.setAttribute("aria-label", "Rental records");
-    navigation.innerHTML = '<button type="button" aria-pressed="true">Dashboard</button><button type="button" aria-pressed="false">Financials</button>';
-    const [dashboardButton, financialsButton] = navigation.querySelectorAll("button");
+    navigation.setAttribute("aria-label", "Tenant portal");
+    sidebar.append(navigation);
     const filters = document.createElement("div");
     filters.className = "portfolio-filters";
     filters.innerHTML = '<label>Currency<select><option value="">Both</option><option>CAD</option><option>USD</option></select></label>';
@@ -329,13 +334,14 @@ async function showWorkspace(welcome = false) {
     rental.className = "portal-filtered-dashboard";
     const dialog = invoiceElement("dialog", null, "tenant-invoice-dialog");
     dialog.setAttribute("aria-labelledby", "tenant-invoice-title");
-    let financials = false;
+    let currentView = "overview";
     const matches = code => !currency.value || currency.value === code;
     const paymentEvents = invoice => (invoice.settlement_events || []).filter(event => event.date && event.date <= asOf);
     const openInvoice = invoice => !invoice.voided_on && (invoice.settlement_events ?
       paymentEvents(invoice).reduce((unpaid, event) => unpaid - (event.refund ? 0 : Number(event.cents)), Number(invoice.amount_cents)) > 0 :
       Number(invoice.remaining_cents) > 0);
     const renderInvoices = () => {
+      const financials = currentView === "financials";
       const visible = invoices.filter(invoice => matches(invoice.currency) && (financials || openInvoice(invoice)))
         .sort((a, b) => b.due_date.localeCompare(a.due_date) || a.reference.localeCompare(b.reference));
       const heading = financials ? "Invoices" : "Open invoices";
@@ -438,39 +444,70 @@ async function showWorkspace(welcome = false) {
       card.append(frame);
       return card;
     };
-    const renderRental = () => {
-      if (financials) {
-        rental.replaceChildren(renderInvoices(), renderTransactions());
-        return;
+    const renderLeases = () => {
+      if (!leases.length) return section("my-leases", "Lease history", [], "No leases are available for this account.");
+      const { frame, body } = invoiceTable(["Status", "Rental space", "Starts", "Fixed term ends", "Tenancy ends", "Rent"], "Leases");
+      for (const lease of leases) {
+        const space = spaceIndex.get(composite(lease, lease.space_id));
+        const property = space && propertyIndex.get(composite(space, space.property_id));
+        const state = lease.start_date > asOf ? "Scheduled" : lease.confirmed_end_date && lease.confirmed_end_date < asOf ? "Ended" : "Active";
+        const row = body.insertRow();
+        row.insertCell().append(invoiceElement("span", state, "transaction-status"));
+        for (const value of [[property?.name, space?.name].filter(Boolean).join(" · "), lease.start_date,
+          lease.fixed_end_date, lease.confirmed_end_date,
+          [money(lease.rent_cents, property?.currency || "CAD"), label[lease.billing_frequency]].filter(Boolean).join(" · ")]) {
+          row.insertCell().textContent = value || "—";
+        }
       }
-      rental.replaceChildren(
-    section("my-rental", "My rental", spaces.filter(space => matches(propertyIndex.get(composite(space, space.property_id))?.currency)).map(space => {
-      const property = propertyIndex.get(composite(space, space.property_id));
-      return [property?.name, property?.address, space.name].filter(Boolean).join(" · ");
-    })),
-    section("my-leases", "My leases", leases.flatMap(lease => {
-      const space = spaceIndex.get(composite(lease, lease.space_id));
-      const property = space && propertyIndex.get(composite(space, space.property_id));
-      if (!matches(property?.currency || "CAD")) return [];
-      return [[space?.name, "Starts " + lease.start_date, lease.confirmed_end_date && "Ends " + lease.confirmed_end_date,
-        lease.fixed_end_date && "Fixed term ends " + lease.fixed_end_date,
-        money(lease.rent_cents, property?.currency || "CAD"), label[lease.billing_frequency]].filter(Boolean).join(" · ")];
-    })),
-    renderInvoices()
-      );
+      return frame;
     };
-    const selectView = showFinancials => {
-      financials = showFinancials;
-      title.textContent = financials ? "Financials" : "Tenant portal";
-      dashboardButton.setAttribute("aria-pressed", String(!financials));
-      financialsButton.setAttribute("aria-pressed", String(financials));
-      renderRental();
+    const pages = new Map([
+      ["overview", ["Overview", () => [
+        section("my-rental", "My rental", spaces.map(space => {
+          const property = propertyIndex.get(composite(space, space.property_id));
+          return [property?.name, property?.address, space.name].filter(Boolean).join(" · ");
+        })),
+        renderInvoices()
+      ]]],
+      ["leases", ["Leases", () => [renderLeases()]]],
+      ["financials", ["Financials", () => [renderInvoices(), renderTransactions()]]],
+      ["maintenance", ["Maintenance requests", () => [
+        section("tenant-maintenance", "Maintenance requests", [], "Contact your property manager to submit or check a maintenance request.")
+      ]]],
+      ["profile", ["My profile", () => tenants.map(tenant => {
+        const card = invoiceElement("section", null, "card tenant-invoice-card");
+        card.append(invoiceElement("h2", "Contact details"),
+          invoiceFields([["Name", tenant.name], ["Email", tenant.email]], "tenant-invoice-fields"));
+        return card;
+      })]]
+    ]);
+    const renderView = () => {
+      const [heading, render] = pages.get(currentView);
+      title.textContent = currentView === "overview" && welcome ? "Welcome to your tenant portal" : heading;
+      filters.hidden = currentView !== "overview" && currentView !== "financials";
+      for (const link of navigation.querySelectorAll("a")) {
+        if (link.hash === "#" + currentView) link.setAttribute("aria-current", "page");
+        else link.removeAttribute("aria-current");
+      }
+      rental.replaceChildren(...render());
     };
-    dashboardButton.addEventListener("click", () => selectView(false));
-    financialsButton.addEventListener("click", () => selectView(true));
-    currency.addEventListener("change", renderRental);
-    renderRental();
-    records.replaceChildren(title, navigation, filters, rental, dialog);
+    for (const [key, [heading]] of pages) {
+      const link = invoiceElement("a", heading);
+      link.href = "#" + key;
+      navigation.append(link);
+    }
+    const updateRoute = () => {
+      if (!sidebar.isConnected) return;
+      const key = location.hash.slice(1);
+      currentView = pages.has(key) ? key : "overview";
+      renderView();
+    };
+    window.addEventListener("hashchange", updateRoute, { signal: tenantNavigation.signal });
+    currency.addEventListener("change", renderView);
+    records.replaceChildren(title, filters, rental, dialog);
+    document.querySelector(".portal-header").before(sidebar);
+    document.body.classList.add("tenant-workspace");
+    updateRoute();
   }
   subtitle.textContent = manager ? "Manager preview" : needsPortfolio ? "Set up your portfolio" : "Tenant portal";
   description.hidden = mode.hidden = social.hidden = true;
@@ -649,6 +686,9 @@ portfolioForm.addEventListener("submit", async event => {
 });
 
 signOut.addEventListener("click", async () => {
+  tenantNavigation?.abort();
+  document.querySelector("#tenant-sidebar")?.remove();
+  document.body.classList.remove("tenant-workspace");
   sessionStorage.removeItem(managerSessionKey);
   sessionStorage.removeItem(tenantSessionKey);
   const token = accessToken;
@@ -700,7 +740,7 @@ const authFragment = new URLSearchParams(incoming.hash.slice(1));
 const confirmation = authFragment.get("type") === "signup";
 const invitationToken = (authFragment.get("type") === "invite" || (tenantOnly && authFragment.get("type") === "recovery"))
   ? authFragment.get("access_token") : null;
-if (code || callbackError || incoming.hash) history.replaceState(null, "", callback);
+if (code || callbackError || authFragment.has("access_token")) history.replaceState(null, "", callback);
 
 fetch("/api/portal-config", { cache: "no-store" })
   .then(async response => {
