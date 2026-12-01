@@ -1,11 +1,38 @@
 {
-  "redirects": [{ "source": "/", "destination": "/portal.html", "permanent": false }],
-  "headers": [{
-    "source": "/(.*)",
-    "headers": [
-      { "key": "Referrer-Policy", "value": "no-referrer" },
-      { "key": "X-Content-Type-Options", "value": "nosniff" },
-      { "key": "X-Frame-Options", "value": "DENY" }
-    ]
-  }]
+  "redirects": [
+    {
+      "permanent": false,
+      "destination": "https://propertyos-tenant-portal.vercel.app/tenant/portal.html",
+      "source": "/"
+    },
+    {
+      "permanent": false,
+      "destination": "https://propertyos-tenant-portal.vercel.app/tenant/portal.html",
+      "source": "/portal.html"
+    },
+    {
+      "permanent": false,
+      "destination": "https://propertyos-tenant-portal.vercel.app/tenant/portal.html",
+      "source": "/tenant/portal.html"
+    }
+  ],
+  "headers": [
+    {
+      "source": "/(.*)",
+      "headers": [
+        {
+          "key": "Referrer-Policy",
+          "value": "no-referrer"
+        },
+        {
+          "key": "X-Content-Type-Options",
+          "value": "nosniff"
+        },
+        {
+          "key": "X-Frame-Options",
+          "value": "DENY"
+        }
+      ]
+    }
+  ]
 }
