@@ -21,20 +21,25 @@ module.exports = async function handler(request, response) {
     return response.status(400).json({ error: "Choose a tenant to invite." });
   }
   try {
-    const prepare = await fetch(url + "/rest/v1/rpc/prepare_tenant_portal_invite", {
+    const rpc = name => fetch(url + "/rest/v1/rpc/" + name, {
       method: "POST",
       headers: { apikey: key, Authorization: authorization, "Content-Type": "application/json" },
       body: JSON.stringify({ target, tenant })
     });
+    const status = await rpc("tenant_portal_invite_status");
+    if (!status.ok) return response.status(status.status).json({ error: "Unable to check this tenant invitation." });
+    const started = await status.json() === "started";
+    const prepare = await rpc("prepare_tenant_portal_invite");
     const recipient = await prepare.json();
     if (!prepare.ok) {
       const error = recipient.code === "P0001" ? recipient.message : "Unable to prepare this tenant invitation.";
       return response.status(prepare.status).json({ error });
     }
-    const invite = await fetch(url + "/auth/v1/invite?redirect_to=" + encodeURIComponent(portal), {
+    const path = started ? "/recover" : "/invite";
+    const invite = await fetch(url + "/auth/v1" + path + "?redirect_to=" + encodeURIComponent(portal), {
       method: "POST",
       headers: { apikey: adminKey, Authorization: "Bearer " + adminKey, "Content-Type": "application/json" },
-      body: JSON.stringify({ email: recipient, data: { portal_invite: { target, tenant } } })
+      body: JSON.stringify(started ? { email: recipient } : { email: recipient, data: { portal_invite: { target, tenant } } })
     });
     if (!invite.ok) {
       const detail = await invite.json().catch(() => ({}));

@@ -377,20 +377,23 @@ form.addEventListener("submit", async event => {
   const fields = new FormData(form);
   try {
     if (tenantInvite) {
-      const claim = await post("/rest/v1/rpc/accept_tenant_portal_invite", tenantInvite);
-      if (!claim.ok) throw new Error("The invitation could not be accepted. Contact your property manager.");
       const update = await request("/auth/v1/user", {
         method: "PUT", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ password: fields.get("password") })
       });
       if (!update.ok) throw new Error("Could not save your password. Try a different password or reopen the invitation.");
-      const email = form.elements.email.value;
+      const claim = await post("/rest/v1/rpc/accept_tenant_portal_invite", tenantInvite);
+      if (!claim.ok) throw new Error("Your password was saved, but the invitation could not be accepted. Ask your property manager for a new link.");
       tenantInvite = undefined;
       form.elements.email.readOnly = false;
       accountMode(false);
-      status.textContent = "Password saved. Sign in with " + email + " to open your tenant portal.";
-      accessToken = undefined;
-      mode.hidden = social.hidden = tenantOnly;
+      try {
+        await showWorkspace();
+        status.textContent = "Welcome to your tenant portal.";
+      } catch {
+        mode.hidden = social.hidden = tenantOnly;
+        throw new Error("Your account is ready. Sign in to open your tenant portal.");
+      }
       return;
     }
     const path = creating ? "/auth/v1/signup?redirect_to=" + encodeURIComponent(callback) : "/auth/v1/token?grant_type=password";
@@ -480,7 +483,8 @@ const code = incoming.searchParams.get("code");
 const callbackError = incoming.searchParams.has("error") || new URLSearchParams(incoming.hash.slice(1)).has("error");
 const authFragment = new URLSearchParams(incoming.hash.slice(1));
 const confirmation = authFragment.get("type") === "signup";
-const invitationToken = authFragment.get("type") === "invite" ? authFragment.get("access_token") : null;
+const invitationToken = (authFragment.get("type") === "invite" || (tenantOnly && authFragment.get("type") === "recovery"))
+  ? authFragment.get("access_token") : null;
 if (code || callbackError || incoming.hash) history.replaceState(null, "", callback);
 
 fetch("/api/portal-config", { cache: "no-store" })

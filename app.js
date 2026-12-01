@@ -6,6 +6,7 @@ const sharedSessionKey = "propertyos.preview.manager";
 let saveWorkspace = next => localStorage.setItem("propertyos.workspace.v1", JSON.stringify(next));
 let sharedSignOut;
 let inviteTenant;
+let tenantInviteStatus;
 let saveInProgress = false;
 
 const storageKey = "propertyos.workspace.v1";
@@ -71,6 +72,7 @@ try {
         saveInProgress = false;
       }
     };
+    tenantInviteStatus = tenant => rpc("tenant_portal_invite_status", { target: session.portfolio, tenant });
     inviteTenant = async tenant => {
       const response = await fetch("/api/invite-tenant", {
         method: "POST",
@@ -819,7 +821,7 @@ function tenantsPage() {
     return '<p class="scope-link">' + recordAnchor(scope ? propertyLink("tenants", scope.id) : "#tenants", "Back to tenants") + '</p>' +
       heading(tenant.name, "Tenant profile", '<div class="billing-actions"><button class="secondary" data-edit="' +
         escape(tenant.id) + '">Edit tenant</button><button data-add="leases">Add lease</button>' +
-        (inviteTenant ? '<button data-invite-tenant="' + escape(tenant.id) + '">Invite to portal</button>' : '') + '</div>') +
+        (inviteTenant ? '<button data-invite-tenant="' + escape(tenant.id) + '" hidden>Invite to portal</button>' : '') + '</div>') +
       (inviteTenant ? '<p id="tenant-invite-status" role="status"></p>' : '') +
       '<div class="grid"><section class="card"><h2>Contact details</h2><dl class="tenant-contact">' +
       contact.map(field => '<div><dt>' + escape(field.label) + '</dt><dd>' + escape(tenant[field.key]) + '</dd></div>').join("") +
@@ -1753,6 +1755,26 @@ function reportsPage() {
       '<p class="card">' + (vacant ? "No vacant units or rooms." : "No active leases.") + '</p>');
 }
 
+async function refreshTenantInvite() {
+  const button = view.querySelector("[data-invite-tenant]");
+  if (!button || button.disabled) return;
+  const message = view.querySelector("#tenant-invite-status");
+  try {
+    const state = await tenantInviteStatus(button.dataset.inviteTenant);
+    if (!button.isConnected || button.disabled) return;
+    button.hidden = state === "accepted";
+    button.dataset.inviteState = state;
+    button.textContent = state === "pending" || state === "started" ? "Resend invitation" : "Invite to portal";
+    if (state === "accepted") message.textContent = "Tenant portal access is active.";
+  } catch {
+    if (button.isConnected && !button.disabled && button.hidden) {
+      message.textContent = "Portal invitation status could not be loaded. Reload this profile to try again.";
+    }
+  }
+}
+
+window.addEventListener("focus", refreshTenantInvite);
+
 function render() {
   const key = route();
   const scope = (propertySections.some(([id]) => id === key) || key === "schedules") ? propertyScope() : null;
@@ -1788,6 +1810,7 @@ function render() {
   if (key === "overview") renderPaymentTrend();
   if (key === "leases") filterLeases();
   if (key === "tenants" && view.querySelector("#tenant-search")) filterTenants();
+  if (key === "tenants") refreshTenantInvite();
   if (key === "ledger" && !visibleDetail) filterFinancials();
   if (key === "schedules" && !visibleDetail) filterSchedules();
   if (storageError) view.insertAdjacentHTML("afterbegin", '<p class="card" role="alert">Saved workspace data could not be loaded. Editing is disabled to protect it.</p>');
@@ -2544,12 +2567,15 @@ view.addEventListener("click", async event => {
       message.textContent = "Add an email address to the tenant profile first.";
       return;
     }
-    if (button.disabled || !confirm("Send a tenant portal invitation to " + tenant.email + "?")) return;
+    const resending = ["pending", "started"].includes(button.dataset.inviteState);
+    if (button.disabled || !confirm((resending ? "Resend" : "Send") + " a tenant portal invitation to " + tenant.email + "?")) return;
     button.disabled = true;
     message.textContent = "Sending invitation…";
     try {
       const email = await inviteTenant(tenant.id);
-      message.textContent = "Invitation emailed to " + email + ".";
+      button.dataset.inviteState = "pending";
+      button.textContent = "Resend invitation";
+      message.textContent = (resending ? "Invitation resent to " : "Invitation emailed to ") + email + ".";
     } catch (error) {
       message.textContent = error.message;
     } finally {
