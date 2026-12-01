@@ -144,7 +144,38 @@ function maintenancePage(tenants, rentals, spaceName) {
   const results = invoiceElement("div");
   const dialog = invoiceElement("dialog");
   dialog.setAttribute("aria-label", "Add maintenance request");
-  page.append(actions, feedback, results, dialog);
+  const filters = invoiceElement("div", null, "portfolio-filters compact-filters");
+  const statusLabel = invoiceElement("label", "Status");
+  const status = invoiceElement("select");
+  status.add(new Option("All statuses", ""));
+  for (const value of ["Open", "Assigned", "In progress", "Awaiting parts", "Completed", "Closed"]) {
+    status.add(new Option(value, value));
+  }
+  status.disabled = true;
+  statusLabel.append(status);
+  filters.append(statusLabel);
+  page.append(actions, filters, feedback, results, dialog);
+  let requests = [];
+  const renderRequests = () => {
+    const visible = requests.filter(item => !status.value || (item.status || "Open") === status.value);
+    const { frame, body } = invoiceTable(["Issue", "Unit or room", "Category", "Priority", "Status"], "Maintenance requests");
+    const table = invoiceElement("div");
+    table.append(frame);
+    paginate(table, body, visible, "Maintenance requests", items => items.forEach(item => {
+      const row = body.insertRow();
+      const issue = row.insertCell();
+      issue.append(invoiceElement("strong", item.name));
+      if (item.description) issue.append(invoiceElement("small", item.description));
+      for (const value of [spaceName(item.portfolio_id, item.space), item.category, item.priority]) {
+        row.insertCell().textContent = value || "—";
+      }
+      row.insertCell().append(invoiceElement("span", item.status || "Open", "transaction-status"));
+    }));
+    frame.classList.add("card");
+    results.replaceChildren(visible.length ? table : invoiceElement("p",
+    requests.length ? "No maintenance requests match the selected status." : "No maintenance requests yet.", "card muted"));
+  };
+  status.addEventListener("change", renderRequests);
   async function load(message = "") {
     refresh.disabled = true;
     feedback.textContent = "Loading maintenance requests…";
@@ -154,22 +185,9 @@ function maintenancePage(tenants, rentals, spaceName) {
         if (!response.ok) throw new Error();
         return (await response.json()).map(item => ({ ...item, portfolio_id }));
       }));
-      const rows = entries.flat();
-      const { frame, body } = invoiceTable(["Issue", "Unit or room", "Category", "Priority", "Status"], "Maintenance requests");
-      const table = invoiceElement("div");
-      table.append(frame);
-      paginate(table, body, rows, "Maintenance requests", items => items.forEach(item => {
-        const row = body.insertRow();
-        const issue = row.insertCell();
-        issue.append(invoiceElement("strong", item.name));
-        if (item.description) issue.append(invoiceElement("small", item.description));
-        for (const value of [spaceName(item.portfolio_id, item.space), item.category, item.priority]) {
-          row.insertCell().textContent = value || "—";
-        }
-        row.insertCell().append(invoiceElement("span", item.status || "Open", "transaction-status"));
-      }));
-      frame.classList.add("card");
-      results.replaceChildren(rows.length ? table : invoiceElement("p", "No maintenance requests yet.", "card muted"));
+      requests = entries.flat();
+      status.disabled = false;
+      renderRequests();
       feedback.textContent = message || (!rentals.length ? "A current or scheduled lease is needed to add a request." : "");
     } catch {
       feedback.textContent = "Maintenance requests could not be loaded. Try Refresh.";
