@@ -15,6 +15,7 @@ const password = form.elements.password;
 const passwordToggle = document.querySelector("#toggle-password");
 const callback = location.origin + location.pathname;
 const verifierKey = "propertyos.preview.pkce";
+const tenantOnly = document.body.hasAttribute("data-tenant-only");
 const managerSessionKey = "propertyos.preview.manager";
 let creating = false;
 let config;
@@ -218,6 +219,7 @@ async function showWorkspace() {
   if (!portfolioResponse.ok) throw new Error("Workspace access could not be checked.");
   const portfolios = await portfolioResponse.json();
   const manager = portfolios.length > 0;
+  if (tenantOnly && manager) throw new Error("Use the property manager login for this account.");
   const [properties, spaces, leases, invoices, tenants, workspaces] = await Promise.all([
     rows("properties", "portfolio_id,id,name,address,currency"),
     rows("spaces", "portfolio_id,id,property_id,name,kind"),
@@ -231,6 +233,7 @@ async function showWorkspace() {
     })).catch(() => null) : null
   ]);
   const needsPortfolio = !manager && tenants.length === 0;
+  if (tenantOnly && needsPortfolio) throw new Error("Use your invitation to activate your tenant account.");
   const composite = (row, id = row.id) => row.portfolio_id + ":" + id;
   const propertyIndex = new Map(properties.map(property => [composite(property), property]));
   const spaceIndex = new Map(spaces.map(space => [composite(space), space]));
@@ -387,7 +390,7 @@ form.addEventListener("submit", async event => {
       accountMode(false);
       status.textContent = "Password saved. Sign in with " + email + " to open your tenant portal.";
       accessToken = undefined;
-      mode.hidden = social.hidden = false;
+      mode.hidden = social.hidden = tenantOnly;
       return;
     }
     const path = creating ? "/auth/v1/signup?redirect_to=" + encodeURIComponent(callback) : "/auth/v1/token?grant_type=password";
@@ -439,7 +442,8 @@ signOut.addEventListener("click", async () => {
   signOut.hidden = true;
   portfolioForm.hidden = true;
   portfolioForm.reset();
-  mode.hidden = social.hidden = description.hidden = false;
+  mode.hidden = social.hidden = tenantOnly;
+  description.hidden = false;
   accountMode(false);
   status.textContent = "Signed out.";
   try {
@@ -516,7 +520,7 @@ fetch("/api/portal-config", { cache: "no-store" })
         await connectSession(result);
       } else if (confirmation) {
         status.textContent = "Email confirmed. Sign in to continue.";
-      } else {
+      } else if (!tenantOnly) {
         const session = JSON.parse(sessionStorage.getItem(managerSessionKey) || "null");
         if (session?.token && session.portfolio) {
           accessToken = session.token;
